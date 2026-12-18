@@ -56,9 +56,23 @@ button:disabled{opacity:.3;cursor:default}
 .btn{background:none;border:1px solid var(--line-hi);border-radius:2px;padding:8px 16px;font-size:13px;cursor:pointer}
 .btn:hover:not(:disabled){border-color:var(--lamp);color:var(--lamp)}
 .btn.main{border-color:var(--lamp);color:var(--lamp)}
+.find{margin-top:24px;padding-top:16px;border-top:1px solid var(--line)}
+.find h2{margin:0 0 12px;font-size:12px;font-weight:600;letter-spacing:.2em;text-transform:uppercase;color:var(--lamp)}
+.findform{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr) minmax(0,1fr) auto;gap:8px;margin-bottom:10px}
+.fslot{display:inline-flex;align-items:center;gap:8px;margin-bottom:10px;font-size:13px}
+.fslot select{width:auto}
+.hits{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:6px}
+.hits li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:7px 9px;background:var(--well);border:1px solid var(--line);border-radius:2px}
+.hits b{display:block;font-weight:400;font-size:13.5px;overflow-wrap:anywhere}
+.hits small{display:block;margin-top:2px;font-size:12px;opacity:.65;overflow-wrap:anywhere}
+.hits .tools{align-items:center}
+.hits .tools .put{width:auto;padding:0 12px;white-space:nowrap}
 [hidden]{display:none!important}
 
 @media (max-width:700px){
+  .findform{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .findform input{grid-column:1/-1}
+  .findform button{grid-column:1/-1}
   body{padding:10px 6px 30px}
   .sheet{padding:14px 12px 16px}
   .rows li{grid-template-columns:26px minmax(0,1fr) auto}
@@ -94,6 +108,20 @@ button:disabled{opacity:.3;cursor:default}
     <button class="btn" id="discard" disabled>Verwerfen</button>
     <button class="btn main" id="save" disabled>Speichern</button>
   </div>
+
+  <section class="find" id="find" hidden>
+    <h2>Sender suchen</h2>
+    <form class="findform" id="findform">
+      <input type="text" id="fq" maxlength="60" autocomplete="off" spellcheck="false" placeholder="Sendername, z. B. Deutschlandfunk" aria-label="Sendername">
+      <select id="fcountry" aria-label="Land"></select>
+      <select id="ftag" aria-label="Genre"></select>
+      <button class="btn" id="fgo">Suchen</button>
+    </form>
+    <p class="hint" id="fnote" role="status"></p>
+    <label class="fslot" id="fslotbox" hidden>Treffer legen auf Taste <select id="fslot"></select></label>
+    <ul class="hits" id="hits"></ul>
+    <button class="btn" id="fmore" type="button" hidden>Mehr laden</button>
+  </section>
 </main>
 
 <script>
@@ -211,6 +239,7 @@ function draw(){
     li.appendChild(tools);li.appendChild(err);
     rows.appendChild(li);
   });
+  $("find").hidden=!inet||!lists;
   check();drawNow();
 }
 
@@ -227,6 +256,7 @@ function check(){
     tools[2].disabled=busy||e!==""||empty;
   });
   $("nowset").disabled=busy;
+  [].forEach.call(document.querySelectorAll("#hits .put"),function(p){p.disabled=busy});
   var d=dirty();
   $("discard").disabled=busy||!d;
   $("save").disabled=busy||!d||hasErrors();
@@ -332,6 +362,113 @@ function pollState(){
   }).catch(function(){});
 }
 
+/* ----- station search: the browser asks the free catalogue radio-browser.info itself ----- */
+var COUNTRIES=[["","Alle Länder"],["DE","Deutschland"],["AT","Österreich"],["CH","Schweiz"],["FR","Frankreich"],["IT","Italien"],["ES","Spanien"],
+  ["NL","Niederlande"],["BE","Belgien"],["DK","Dänemark"],["SE","Schweden"],["NO","Norwegen"],["PL","Polen"],["CZ","Tschechien"],
+  ["GB","Großbritannien"],["IE","Irland"],["US","USA"],["CA","Kanada"],["AU","Australien"]];
+var GENRES=[["","Alle Genres"],["pop","Pop"],["rock","Rock"],["news","Nachrichten"],["talk","Wort"],["culture","Kultur"],["classical","Klassik"],
+  ["jazz","Jazz"],["oldies","Oldies"],["80s","80er"],["90s","90er"],["schlager","Schlager"],["electronic","Elektronisch"],["dance","Dance"],
+  ["hiphop","Hip-Hop"],["metal","Metal"],["country","Country"],["chillout","Chillout"],["children","Kinder"]];
+var HOSTS=["de1","de2","fi1"],host=0,PAGE=40;
+var hits=[],seen={},fquery=null,foffset=0,fserial=0,fstate="idle",fend=true;   // fstate: idle, loading, done, failed
+
+function catalog(params,n){
+  n=n||0;var h=(host+n)%HOSTS.length;
+  return fetch("https://"+HOSTS[h]+".api.radio-browser.info/json/stations/search?"+params)
+    .then(function(r){if(!r.ok)throw r.status;return r.json()})
+    .then(function(list){if(!Array.isArray(list))throw 0;host=h;return list})
+    .catch(function(e){if(n+1<HOSTS.length)return catalog(params,n+1);throw e});
+}
+function cleanName(text){
+  var t=String(text||"").replace(/[\u0000-\u001f\u007f]/g," ").replace(/\s+/g," ").trim();
+  return Array.from(t).slice(0,40).join("").trim();
+}
+// Only what the radio can play and the page would accept
+function hit(s){
+  var url=String(s.url_resolved||s.url||"").trim(),name=cleanName(s.name),codec=String(s.codec||"").toUpperCase();
+  if(name===""||s.hls||!/^(MP3|AAC|AAC\+)$/.test(codec))return null;
+  if(!/^https?:\/\/./.test(url)||/[\u0000-\u0020\u007f]/.test(url)||new TextEncoder().encode(url).length>250)return null;
+  if(/\.(m3u8?|pls|asx)([?#]|$)/i.test(url))return null;
+  var meta=[];
+  if(s.countrycode)meta.push(String(s.countrycode).toUpperCase());
+  meta.push(codec+(s.bitrate>0?" "+s.bitrate+" kbit/s":""));
+  var tags=String(s.tags||"").split(",").map(function(t){return t.trim()}).filter(Boolean).slice(0,3).join(", ");
+  if(tags)meta.push(tags);
+  return {name:name,url:url,meta:meta.join(" · ")};
+}
+
+function search(more,pages){
+  if(!more){
+    var q=new URLSearchParams({limit:String(PAGE),hidebroken:"true",order:"clickcount",reverse:"true"});
+    var name=$("fq").value.trim();
+    if(name)q.set("name",name);
+    if($("fcountry").value)q.set("countrycode",$("fcountry").value);
+    if($("ftag").value)q.set("tag",$("ftag").value);
+    fquery=q.toString();foffset=0;hits=[];seen={};fend=false;
+  }
+  if(!fquery)return;
+  var serial=++fserial,before=hits.length;
+  fstate="loading";drawHits();
+  catalog(fquery+"&offset="+foffset).then(function(list){
+    if(serial!==fserial)return;
+    foffset+=PAGE;fend=list.length<PAGE;
+    list.forEach(function(s){var h=hit(s);if(h&&!seen[h.url]){seen[h.url]=1;hits.push(h)}});
+    // A page without anything playable: look a little further before giving up
+    if(hits.length===before&&!fend&&(pages||0)<3){search(true,(pages||0)+1);return}
+    fstate="done";drawHits();
+  }).catch(function(){
+    if(serial!==fserial)return;
+    fstate="failed";drawHits();
+  });
+}
+
+function slotLabel(){return "auf Taste "+(+$("fslot").value+1)}
+function drawHits(){
+  var ul=$("hits"),loading=fstate==="loading";
+  ul.innerHTML="";
+  hits.forEach(function(h){
+    var li=el("li"),info=el("div"),tools=el("span","tools");
+    info.appendChild(el("b",null,h.name));info.appendChild(el("small",null,h.meta));
+    tools.appendChild(tool("\u25B6",h.name+" probehören",function(){playHit(h)}));
+    var put=el("button","put",slotLabel());put.type="button";put.disabled=busy;
+    put.addEventListener("click",function(){assign(h)});
+    tools.appendChild(put);
+    li.appendChild(info);li.appendChild(tools);ul.appendChild(li);
+  });
+  $("fslotbox").hidden=hits.length===0;
+  $("fmore").hidden=hits.length===0||fend||fstate==="failed";
+  $("fmore").disabled=loading;$("fgo").disabled=loading;
+  $("fnote").textContent=loading?"Sucht …"
+    :fstate==="failed"?"Der Senderkatalog ist nicht erreichbar. Die Suche braucht Internetzugang in diesem Browser."
+    :fstate==="idle"?"Ohne Suchwort erscheinen die beliebtesten Sender. Die Suche fragt den freien Katalog radio-browser.info direkt aus diesem Browser ab."
+    :hits.length===0?"Keine spielbaren Sender gefunden."
+    :hits.length+" Sender, die beliebtesten zuerst."+(fend?"":" Es gibt weitere.");
+}
+function assign(h){
+  var i=+$("fslot").value;
+  if(busy||cur!=="inet"||!edit[i])return;
+  edit[i]={name:h.name,url:h.url};
+  say("„"+h.name+"“ auf Taste "+(i+1)+" gelegt – noch nicht gespeichert.");draw();
+}
+function playHit(h){
+  if(demo){say("Probehören: "+h.name+" (Demo)");return}
+  post("/api/stations-play",{list:"inet",name:h.name,value:h.url}).then(function(){say("Spielt „"+h.name+"“ zur Probe.");setTimeout(pollState,600)})
+    .catch(function(){say("Das Radio hat nicht geantwortet.","bad")});
+}
+function buildFinder(){
+  function fill(id,items,chosen){
+    items.forEach(function(it){var o=el("option",null,it[1]);o.value=it[0];$(id).appendChild(o)});$(id).value=chosen;
+  }
+  fill("fcountry",COUNTRIES,"DE");fill("ftag",GENRES,"");
+  for(var i=1;i<=SLOTS;i++){var o=el("option",null,String(i));o.value=String(i-1);$("fslot").appendChild(o)}
+  $("findform").addEventListener("submit",function(ev){ev.preventDefault();search(false)});
+  $("fmore").addEventListener("click",function(){search(true)});
+  $("fslot").addEventListener("change",function(){
+    [].forEach.call(document.querySelectorAll("#hits .put"),function(p){p.textContent=slotLabel()});
+  });
+  drawHits();
+}
+
 /* ----- demo data, used when the page is opened without a radio ----- */
 var D={inet:[["HR-Info","http://dispatcher.rndfnk.com/hr/hrinfo/live/mp3/high"],["Deutschlandfunk","http://st01.sslstream.dlf.de/dlf/01/128/mp3/stream.mp3"],
     ["Bayern3","http://dispatcher.rndfnk.com/br/br3/live/mp3/low"],["Hessen3","http://dispatcher.rndfnk.com/hr/hr3/live/mp3/48/stream.mp3"],
@@ -342,7 +479,7 @@ var D={inet:[["HR-Info","http://dispatcher.rndfnk.com/hr/hrinfo/live/mp3/high"],
     {id:"SW1",input:3,fm:false,min:4000,max:5500,presets:[4885,0,0,0,0,0,0,0]},{id:"SW2",input:4,fm:false,min:5500,max:6500,presets:[6000,0,0,0,0,0,0,0]},
     {id:"SW3",input:5,fm:false,min:7200,max:8000,presets:[7200,0,0,0,0,0,0,0]},{id:"UKW",input:6,fm:true,min:8790,max:10800,presets:[8930,10390,9440,8800,10110,9870,0,0]}]};
 
-buildTabs();draw();
+buildTabs();buildFinder();draw();
 load();pollState();
 setInterval(function(){if(document.hidden)return;pollState();load()},2000);
 })();
