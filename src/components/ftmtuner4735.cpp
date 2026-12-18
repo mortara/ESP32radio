@@ -3,6 +3,18 @@
 #include "tunerbuttons.hpp"
 #include <radio_logic.h>
 
+// RDS programme types (PTY) as used in Europe
+static const char *programTypeName(uint8_t pty)
+{
+    static const char *names[32] = {
+        "", "Nachrichten", "Aktuelles", "Information", "Sport", "Bildung", "Hörspiel", "Kultur",
+        "Wissenschaft", "Unterhaltung", "Pop", "Rock", "Easy Listening", "Leichte Klassik", "Klassik", "Andere Musik",
+        "Wetter", "Wirtschaft", "Kinder", "Soziales", "Religion", "Anrufsendung", "Reise", "Freizeit",
+        "Jazz", "Country", "Landesmusik", "Oldies", "Folk", "Dokumentation", "Alarmtest", "Alarm"};
+
+    return names[pty & 0x1F];
+}
+
 FMTuner4735::FMTuner4735()
 {
     pmLogging.LogLn("Start Si4735 ...");
@@ -10,7 +22,7 @@ FMTuner4735::FMTuner4735()
     pinMode(Pins::SI4735_RESET, OUTPUT);
     digitalWrite(Pins::SI4735_RESET, HIGH);
 
-    _radio = new SI4735();
+    _radio = new Si4735Chip();
     uint8_t adr = _radio->getDeviceI2CAddress(Pins::SI4735_RESET);
     if(adr == 0)
     {
@@ -18,8 +30,18 @@ FMTuner4735::FMTuner4735()
         return;
     }
 
-    _radio->setTuneFrequencyAntennaCapacitor(0);
+    _radio->setMaxDelayPowerUp(PowerUpDelayMs);
     _radio->setup(Pins::SI4735_RESET,0,FM_FUNCTION, SI473X_ANALOG_AUDIO, XOSCEN_CRYSTAL, 0);
+
+    // setup() has read the firmware information. The part number is the last
+    // two digits as a number (35), version and revision are ASCII.
+    _chipInfo = "Si47" + String(_radio->getFirmwarePN())
+              + " Firmware " + String((char)_radio->getFirmwareFWMAJOR()) + "." + String((char)_radio->getFirmwareFWMINOR())
+              + " Rev. " + String((char)_radio->getFirmwareCHIPREV());
+    pmLogging.LogLn(_chipInfo);
+
+    // The chip stays off until the tuner becomes the audio source
+    powerDown();
 
     _lastRotaryCount = RotaryEncoder.GetCounter();
     _active = true;
@@ -43,6 +65,10 @@ bool FMTuner4735::setupMQTT()
     pmCommonLib.MQTTConnector.SetupSensor("RSSI", "SI4735", "signal_strength", "dB", "mdi:radio-tower");
     pmCommonLib.MQTTConnector.SetupSensor("SNR", "SI4735", "signal_strength", "dB", "mdi:radio-tower");
     pmCommonLib.MQTTConnector.SetupSensor("RDSMSG", "SI4735", "", "", "mdi:message-processing");
+    pmCommonLib.MQTTConnector.SetupSensor("Station", "SI4735", "", "", "mdi:radio");
+    pmCommonLib.MQTTConnector.SetupSensor("ProgramType", "SI4735", "", "", "mdi:tag");
+    pmCommonLib.MQTTConnector.SetupSensor("Audio", "SI4735", "", "", "mdi:speaker-multiple");
+    pmCommonLib.MQTTConnector.SetupSensor("Multipath", "SI4735", "", "%", "mdi:signal-variant");
     pmCommonLib.MQTTConnector.SetupSensor("BandData", "SI4735", "", "", "mdi:radio-tower");
 
     pmCommonLib.MQTTConnector.SetupButton("StartSeek", "SI4735", "", "mdi:radio-tower");
@@ -69,6 +95,10 @@ void FMTuner4735::sendMQTTState()
     payload["BandHighLimit"] = b.maximumFreq;
     payload["Preset"] = _current_station_preset;
     payload["RDSMSG"] = RDSMessage;
+    payload["Station"] = RDSStationName;
+    payload["ProgramType"] = programTypeName(_rdsPty);
+    payload["Audio"] = b.bandType == FM_BAND_TYPE && _stereo ? "Stereo" : "Mono";
+    payload["Multipath"] = _multipath;
 
     char str[200];
     if (b.bandType == FM_BAND_TYPE)
@@ -102,12 +132,11 @@ uint8_t FMTuner4735::Start()
 
     pmLogging.LogLn("FMTuner start ...");
 
-    SignalIndicator.SetRange(0, 127);
+    SignalIndicator.SetRange(0, SignalMeterMax);
 
     // Stop() powers the chip down, which loses all settings: apply the band again
     _running = true;
     applyBand(_requestedBand);
-    _radio->setVolume(_volume);
 
     _lastRotaryCount = RotaryEncoder.GetCounter();
 
@@ -123,11 +152,21 @@ void FMTuner4735::Stop()
 
     pmLogging.LogLn("FMTuner stop ...");
 
-    _seekmode = Seek::Off;
+    stopSeek();
     SavePresets();
 
-    _radio->powerDown();
+    powerDown();
     _running = false;
+}
+
+void FMTuner4735::powerDown()
+{
+    if(_chipOn)
+        _radio->setAudioMute(true);
+
+    _radio->powerDown();
+    _radio->ForgetMode();
+    _chipOn = false;
 }
 
 // Configures the chip for a band and tunes to the last used preset of it
@@ -136,7 +175,7 @@ void FMTuner4735::applyBand(uint8_t bandIdx)
     if(!_active || bandIdx >= BandCount)
         return;
 
-    _seekmode = Seek::Off;
+    stopSeek();
     pmLogging.LogLn("Switch to band " + String(bandIdx));
 
     // Keep the presets of the band we are leaving
@@ -145,18 +184,30 @@ void FMTuner4735::applyBand(uint8_t bandIdx)
 
     const Band &b = _bands[bandIdx];
 
+    // Quiet while the chip changes mode and retunes. Changing between FM and
+    // AM powers the chip down and up again, which also unmutes it.
+    if(_chipOn)
+        _radio->setAudioMute(true);
+
     if (b.bandType == FM_BAND_TYPE)
     {
         pmLogging.LogLn("... FM Mode band " + String(b.bandName));
 
         _radio->setFM(b.minimumFreq, b.maximumFreq, b.currentFreq, tabFmStep[b.currentStepIdx]);
+        _chipOn = true;
+        _radio->setAudioMute(true);
 
+        _radio->setFmBandwidth(bandwidthFM[b.bandwidthIdx].idx);
         _radio->setFmSoftMuteMaxAttenuation(0);
         _radio->setFmStereoOn();
-        _radio->setFMDeEmphasis(2);
-        _radio->RdsInit();
-        _radio->setRdsConfig(1, 0,0,0,0);
+        _radio->setFMDeEmphasis(1);             // 50 us, as used in Europe
+        // Groups with corrected bit errors are accepted, uncorrectable ones are not
+        _radio->setRdsConfig(1, 2, 2, 2, 2);
         _radio->setFifoCount(1);
+
+        _seekSpacing = tabFmStep[0];
+        _radio->setSeekFmLimits(b.minimumFreq, b.maximumFreq);
+        _radio->setSeekFmSpacing(_seekSpacing);
 
         _smallstep = tabFmStep[0];
         _step = tabFmStep[1];
@@ -165,22 +216,29 @@ void FMTuner4735::applyBand(uint8_t bandIdx)
     {
         pmLogging.LogLn("... AM Mode band " + String(b.bandName));
 
-        // set the tuning capacitor for SW or MW/LW
-        _radio->setTuneFrequencyAntennaCapacitor((b.bandType == MW_BAND_TYPE || b.bandType == LW_BAND_TYPE) ? 0 : 1);
-
         _radio->setAM(b.minimumFreq, b.maximumFreq, b.currentFreq, tabAmStep[b.currentStepIdx]);
+        _chipOn = true;
+        _radio->setAudioMute(true);
+
+        // Tuning capacitor: automatic on LW and MW, fixed on SW. This has to
+        // come after setAM(), which resets the value when it powers the chip up.
+        _radio->setTuneFrequencyAntennaCapacitor((b.bandType == MW_BAND_TYPE || b.bandType == LW_BAND_TYPE) ? 0 : 1);
 
         _radio->setBandwidth(bandwidthAM[b.bandwidthIdx].idx, 1);
         _radio->setAmSoftMuteMaxAttenuation(b.softMuteMaxAttenuation); // Soft Mute for AM or SSB
         _radio->setAutomaticGainControl(b.disableAgc, b.agcNdx);
-
-        _radio->setSeekAmLimits(b.minimumFreq, b.maximumFreq); // Consider the range all defined current band
-        _radio->setSeekAmSpacing(5); // Max 10kHz for spacing
         _radio->setAvcAmMaxGain(b.avcIdx);
 
+        _seekSpacing = tabAmStep[b.currentStepIdx];
+        _radio->setSeekAmLimits(b.minimumFreq, b.maximumFreq);
+        _radio->setSeekAmSpacing(_seekSpacing);
+
+        // The dial tunes in 1 kHz steps, the keys in steps of the channel raster
         _smallstep = tabAmStep[0];
-        _step = tabAmStep[1];
+        _step = tabAmStep[b.currentStepIdx];
     }
+
+    _radio->setVolume(_volume);
 
     _currentBand = (int8_t)bandIdx;
 
@@ -192,6 +250,9 @@ void FMTuner4735::applyBand(uint8_t bandIdx)
 
     // Tuning to the preset is not a manual frequency change
     previousFrequency = currentFrequency;
+
+    clearRDS();
+    _radio->setAudioMute(false);
 
     sendMQTTState();
 }
@@ -222,8 +283,18 @@ void FMTuner4735::TuneTo(uint16_t frequency)
     if(frequency < b.minimumFreq || frequency > b.maximumFreq)
         return;
 
-    _seekmode = Seek::Off;
+    stopSeek();
     setFrequency(frequency);
+}
+
+bool FMTuner4735::TakeRdsTime(time_t &utc)
+{
+    if(!_rdsUtcPending)
+        return false;
+
+    _rdsUtcPending = false;
+    utc = (time_t)_rdsUtc;
+    return true;
 }
 
 void FMTuner4735::WebState(JsonObject out)
@@ -245,6 +316,19 @@ void FMTuner4735::WebState(JsonObject out)
     out["snr"] = _snr;
     out["rds"] = RDSMessage;
     out["station"] = RDSStationName;
+    out["pty"] = programTypeName(_rdsPty);
+    if(_rdsPi != 0)
+    {
+        char pi[5];
+        snprintf(pi, sizeof(pi), "%04X", _rdsPi);
+        out["pi"] = pi;
+    }
+    out["rdsTime"] = RDSTime;
+    out["stereo"] = _stereo;
+    out["blend"] = _blend;
+    out["multipath"] = _multipath;
+    out["offset"] = _freqOffset;
+    out["chip"] = _chipInfo;
     out["seek"] = _seekmode == Seek::Off ? 0 : (_seekmode == Seek::Up ? 1 : -1);
     out["volume"] = _volume;
     out["volumeMax"] = 63;
@@ -257,7 +341,7 @@ void FMTuner4735::WebState(JsonObject out)
 
 void FMTuner4735::step(int32_t delta)
 {
-    _seekmode = Seek::Off;
+    stopSeek();
     setFrequency((int32_t)currentFrequency + delta);
 }
 
@@ -265,39 +349,109 @@ void FMTuner4735::startSeek(Seek direction)
 {
     pmLogging.LogLn(direction == Seek::Up ? "Start seek up" : "Start seek down");
 
+    stopSeek();
     _seekmode = direction;
-    _seekHolding = false;
-    _seekStepTimer = millis();
-
-    setFrequency((int32_t)currentFrequency + (direction == Seek::Up ? _smallstep : -(int32_t)_smallstep));
+    seekNext(millis());
 }
 
-// Seek works as a scan: step through the band until a station is strong
-// enough, stay there for a while, then go on. "Stop seek" keeps the station.
-void FMTuner4735::seekLoop(unsigned long now)
+// Lets the chip search the next station. It judges a channel by signal level,
+// signal to noise ratio and frequency offset, and wraps around at the band end.
+void FMTuner4735::seekNext(unsigned long now)
 {
-    if(_seekmode == Seek::Off || now - _seekStepTimer < SeekStepMs)
+    if(!bandValid())
         return;
 
-    _seekStepTimer = now;
+    const Band &b = _bands[_currentBand];
 
-    readSignal();
+    // The chip steps in units of the channel raster, so start on it
+    uint16_t start = RadioLogic::SnapToRaster(currentFrequency, _seekSpacing, b.minimumFreq, b.maximumFreq);
+    if(start != currentFrequency)
+        setFrequency(start);
 
-    if(_rssi >= SeekRssiThreshold)
+    // Clear the "tune complete" flag of the last tune, the end of the search sets it again
+    _radio->getStatus(1, 0);
+    _radio->seekStation(_seekmode == Seek::Up ? 1 : 0, 1);
+
+    _seekSearching = true;
+    _seekHolding = false;
+    _seekSearchSince = _seekPollTimer = now;
+}
+
+// Ends the scan and stays on the current frequency
+void FMTuner4735::stopSeek()
+{
+    if(_seekSearching)
     {
-        if(!_seekHolding)
-        {
-            _seekHolding = true;
-            _seekHoldSince = now;
-            pmLogging.LogLn("Seek: station at " + String(currentFrequency) + " RSSI: " + String(_rssi) + " SNR: " + String(_snr));
-        }
-
-        if(now - _seekHoldSince < SeekHoldMs)
-            return;
+        // Cancel the search of the chip and take over where it got to
+        _radio->getStatus(1, 1);
+        currentFrequency = _radio->StatusFrequency();
+        FrequencyIndicator.SetValue(currentFrequency);
+        _frequencyChangedAt = millis();
+        _seekSearching = false;
     }
 
     _seekHolding = false;
-    setFrequency((int32_t)currentFrequency + (_seekmode == Seek::Up ? _smallstep : -(int32_t)_smallstep));
+    _seekmode = Seek::Off;
+}
+
+// Seek works as a scan: the chip searches the next station, the tuner stays
+// there for a while, then the chip searches on. "Stop seek" keeps the station.
+void FMTuner4735::seekLoop(unsigned long now)
+{
+    if(_seekmode == Seek::Off || now - _seekPollTimer < SeekPollMs)
+        return;
+
+    _seekPollTimer = now;
+
+    if(_seekHolding)
+    {
+        if(now - _seekHoldSince >= SeekHoldMs)
+            seekNext(now);
+        return;
+    }
+
+    if(!_seekSearching)
+        return;
+
+    // Follow the search on the dial
+    _radio->getStatus(0, 0);
+    uint16_t frequency = _radio->StatusFrequency();
+    if(frequency != currentFrequency)
+    {
+        currentFrequency = frequency;
+        FrequencyIndicator.SetValue(currentFrequency);
+        _frequencyChangedAt = now;
+    }
+
+    if(!_radio->getTuneCompleteTriggered())
+    {
+        if(now - _seekSearchSince > SeekTimeoutMs)
+        {
+            pmLogging.LogLn("Seek: gave up");
+            stopSeek();
+        }
+        return;
+    }
+
+    bool found = _radio->getStatusValid();
+
+    // Acknowledge the end of the search
+    _radio->getStatus(1, 0);
+    _seekSearching = false;
+
+    if(!found)
+    {
+        // The chip went through the whole band without finding anything
+        pmLogging.LogLn("Seek: no station found");
+        stopSeek();
+        return;
+    }
+
+    readSignal();
+    pmLogging.LogLn("Seek: station at " + String(currentFrequency) + " RSSI: " + String(_rssi) + " SNR: " + String(_snr));
+
+    _seekHolding = true;
+    _seekHoldSince = now;
 }
 
 void FMTuner4735::readSignal()
@@ -305,6 +459,21 @@ void FMTuner4735::readSignal()
     _radio->getCurrentReceivedSignalQuality();
     _rssi = _radio->getCurrentRSSI();
     _snr = _radio->getCurrentSNR();
+
+    // The chip reports these for FM only
+    if(bandValid() && _bands[_currentBand].bandType == FM_BAND_TYPE)
+    {
+        _stereo = _radio->getCurrentPilot();
+        _blend = _radio->getCurrentStereoBlend();
+        _multipath = _radio->getCurrentMultipath();
+        _freqOffset = (int8_t)_radio->getCurrentSignedFrequencyOffset();
+    }
+    else
+    {
+        _stereo = false;
+        _blend = _multipath = 0;
+        _freqOffset = 0;
+    }
 }
 
 void FMTuner4735::DisplayInfo()
@@ -329,7 +498,8 @@ void FMTuner4735::DisplayInfo()
     if (b.bandType == FM_BAND_TYPE)
     {
         line += String(currentFrequency / 100.0, 2) + "MHz ";
-        line += _radio->getCurrentPilot() ? "STEREO" : "MONO";
+        line += _stereo ? "STEREO" : "MONO";
+        line += " (Blend " + String(_blend) + "% Multipath " + String(_multipath) + "% Offset " + String(_freqOffset) + "kHz)";
     }
     else
     {
@@ -353,6 +523,11 @@ void FMTuner4735::DisplayInfo()
 
     if(RDSTime.length() > 0)
         pmLogging.LogLn("RDS Time: " + RDSTime);
+
+    if(_rdsPi != 0)
+        pmLogging.LogLn("RDS PI: " + String(_rdsPi, HEX) + " PTY: " + String(_rdsPty) + " " + programTypeName(_rdsPty));
+
+    pmLogging.LogLn("Chip: " + _chipInfo);
 
     pmLogging.LogLn("Presets for band " + String(b.bandName));
 
@@ -402,7 +577,7 @@ void FMTuner4735::SwitchPreset(uint8_t num)
 
     pmLogging.LogLn("FMTuner::SwitchPreset to " + String(num));
     _current_station_preset = num;
-    _seekmode = Seek::Off;
+    stopSeek();
 
     // A preset that was never stored starts at the band's default frequency
     const Band &b = _bands[_currentBand];
@@ -514,6 +689,9 @@ void FMTuner4735::clearRDS()
     RDSMessage.clear();
     RDSStationName.clear();
     RDSTime.clear();
+    _rdsPi = 0;
+    _rdsPty = 0;
+    _rdsUtcPending = false;
 }
 
 void FMTuner4735::checkRDS()
@@ -534,6 +712,19 @@ void FMTuner4735::checkRDS()
             String time = UpdateRDSMessage(RDSTime, _radio->getRdsTime());
             if(time != "")
                 RDSTime = time;
+
+            // Every group carries the station's identification and programme type
+            _rdsPi = _radio->RdsBlockA();
+            _rdsPty = _radio->getRdsProgramType();
+
+            // Clock time, sent once a minute
+            // (a date before 2024 is a station with a wrong clock)
+            int64_t utc;
+            if(RadioLogic::RdsClockTimeToUtc(_radio->RdsBlockB(), _radio->RdsBlockC(), _radio->RdsBlockD(), utc) && utc > 1704067200LL)
+            {
+                _rdsUtc = utc;
+                _rdsUtcPending = true;
+            }
         }
     }
 }
@@ -568,7 +759,7 @@ void FMTuner4735::HandleCommand(Command cmd)
             startSeek(Seek::Down);
             break;
         case Command::SeekStop:
-            _seekmode = Seek::Off;
+            stopSeek();
             pmLogging.LogLn("Seek stopped");
             DisplayInfo();
             break;
@@ -612,7 +803,8 @@ void FMTuner4735::Loop()
             sendMQTTState();
     }
 
-    if(now - _lastSignalUpdate > 1000UL)
+    // While the chip searches a station it is only asked for the tune status
+    if(!_seekSearching && now - _lastSignalUpdate > 1000UL)
     {
         readSignal();
         SignalIndicator.SetValue(_rssi);
@@ -653,7 +845,7 @@ void FMTuner4735::Loop()
         _lastRDSUpdate = now;
     }
 
-    if(_bands[_currentBand].bandType == FM_BAND_TYPE)
+    if(!_seekSearching && _bands[_currentBand].bandType == FM_BAND_TYPE)
     {
         if(now - _lastRDSUpdate > 50)
         {

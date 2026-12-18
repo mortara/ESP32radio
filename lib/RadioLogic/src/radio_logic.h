@@ -50,6 +50,48 @@ inline uint16_t WrapFrequency(int32_t freq, uint16_t minimum, uint16_t maximum)
     return (uint16_t)freq;
 }
 
+// Moves a frequency to the nearest channel of a raster (multiples of spacing)
+// that lies inside the band. The station search of the tuner chip steps in
+// units of the raster, so it has to start on it.
+inline uint16_t SnapToRaster(uint16_t freq, uint16_t spacing, uint16_t minimum, uint16_t maximum)
+{
+    if (spacing <= 1)
+        return freq;
+
+    int32_t snapped = (((int32_t)freq + spacing / 2) / spacing) * spacing;
+
+    if (snapped < minimum)
+        snapped += spacing;
+    if (snapped > maximum)
+        snapped -= spacing;
+
+    // Band narrower than the raster: leave the frequency alone
+    if (snapped < minimum || snapped > maximum)
+        return freq;
+
+    return (uint16_t)snapped;
+}
+
+// Decodes the clock time of an RDS group 4A (blocks B, C and D) to UTC unix
+// time. Returns false for other groups and for implausible values.
+inline bool RdsClockTimeToUtc(uint16_t blockB, uint16_t blockC, uint16_t blockD, int64_t &utc)
+{
+    // Group type 4, version A
+    if ((blockB >> 11) != 0x08)
+        return false;
+
+    uint32_t mjd = ((uint32_t)(blockB & 0x03) << 15) | (uint32_t)(blockC >> 1);
+    uint32_t hour = ((uint32_t)(blockC & 0x01) << 4) | (uint32_t)(blockD >> 12);
+    uint32_t minute = (blockD >> 6) & 0x3F;
+
+    // Modified Julian Date 40587 is 1970-01-01
+    if (mjd < 40587 || hour > 23 || minute > 59)
+        return false;
+
+    utc = (int64_t)(mjd - 40587) * 86400 + (int64_t)hour * 3600 + (int64_t)minute * 60;
+    return true;
+}
+
 // Marquee step interval: longer texts scroll faster, but never faster than
 // minimumMs.
 inline uint32_t MarqueeInterval(uint32_t baseMs, size_t textLength, uint32_t minimumMs = 50)

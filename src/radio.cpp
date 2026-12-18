@@ -659,6 +659,18 @@ void Radio::Loop()
     if(_player != nullptr)
         _player->Loop();
 
+    // Without internet time the clock is set by the time signal of an FM station
+    time_t rdsTime;
+    if(_player == _fmtuner && _fmtuner->TakeRdsTime(rdsTime) && !Clock::SystemTimeValid())
+    {
+        struct timeval tv = {rdsTime, 0};
+        settimeofday(&tv, nullptr);
+
+        pmLogging.LogLn("Clock set by RDS");
+        if(_clock != nullptr)
+            _clock->SetFromSystemTime();
+    }
+
     unsigned long now = millis();
     if(now - _lastDisplayUpdate > 100)
     {

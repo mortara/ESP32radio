@@ -369,7 +369,7 @@ function buildKeys(){
   INPUTS.forEach(function(d){var b=el("button","key",d[0]);b.dataset.c=d[1];$("inputs").appendChild(b)});
   for(var i=1;i<=8;i++){var b=el("button","key");b.dataset.c=String(i);b.appendChild(document.createTextNode(i));b.appendChild(el("small",null,"\u00a0"));$("presets").appendChild(b)}
   ticks("m1ticks");ticks("m2ticks");
-  var flags=[["UKW","fm"],["AM","am"],["NET","net"],["AUX","aux"],["SUCHE","seek"],["RDS","rds"],["WLAN","wifi"],["MQTT","mqtt"],["STUMM","mute","red"]];
+  var flags=[["UKW","fm"],["AM","am"],["NET","net"],["AUX","aux"],["SUCHE","seek"],["RDS","rds"],["STEREO","stereo"],["WLAN","wifi"],["MQTT","mqtt"],["STUMM","mute","red"]];
   flags.forEach(function(f){var s=el("span",f[2]||null,f[0]);s.id="flag-"+f[1];$("flags").appendChild(s)});
 }
 document.addEventListener("click",function(ev){
@@ -420,7 +420,7 @@ function render(s){
     if(built.digits!==html){built.digits=html;$("digits").innerHTML=html}
   }else set("words",s.freq||"");
   set("line1",s.line1||"");set("line2",s.line2||"");
-  var flag={fm:tuner&&p.fm,am:tuner&&!p.fm,net:inet,aux:aux,seek:tuner?p.seek!==0:!!search.on,rds:tuner&&!!(p.rds||p.station),
+  var flag={fm:tuner&&p.fm,am:tuner&&!p.fm,net:inet,aux:aux,seek:tuner?p.seek!==0:!!search.on,rds:tuner&&!!(p.rds||p.station),stereo:tuner&&!!p.stereo,
     wifi:!!net.ssid,mqtt:!!net.mqtt,mute:!s.spk};
   for(var k in flag)$("flag-"+k).classList.toggle("on",!!flag[k]);
   renderScale(p);
@@ -467,7 +467,7 @@ function render(s){
 
   /* type plate */
   var groups=[];
-  if(tuner)groups.push(["Tuner",[["Band",p.band],["Frequenz",s.freq+(p.fm?" MHz":" kHz")],["Signal",(p.rssi||0)+" dBµV"],["Rauschabstand",(p.snr||0)+" dB"],["RDS-Sender",p.station],["RDS-Text",p.rds],["Suchlauf",p.seek?(p.seek>0?"aufwärts":"abwärts"):"aus"]]]);
+  if(tuner)groups.push(["Tuner",[["Band",p.band],["Frequenz",s.freq+(p.fm?" MHz":" kHz")],["Signal",(p.rssi||0)+" dBµV"],["Rauschabstand",(p.snr||0)+" dB"]].concat(p.fm?[["Ton",p.stereo?"Stereo ("+(p.blend||0)+" %)":"Mono"],["Mehrwegeempfang",(p.multipath||0)+" %"],["Frequenzablage",(p.offset||0)+" kHz"],["RDS-Sender",p.station],["Programmart",p.pty],["RDS-Kennung",p.pi],["RDS-Zeit",p.rdsTime],["RDS-Text",p.rds]]:[],[["Suchlauf",p.seek?(p.seek>0?"aufwärts":"abwärts"):"aus"],["Chip",p.chip]])]);
   if(inet)groups.push(["Internetradio",[["Sender",p.station],["Titel",p.title],["Zustand",{playing:"spielt",connecting:"verbindet",failed:"kein Stream",idle:"aus"}[p.state]||p.state],["Empfangen",fmtBytes(p.bytes)],["Adresse",p.url]]]);
   groups.push(["Gerät",[["Uhrzeit",s.time],["Laufzeit",s.uptime],["Lautsprecher",s.spk?"ein":"aus"],["Lüfter",s.fan?"läuft":"aus"],["Stromsparstufe",s.psave],["Schleifenzeit",num(s.loop,2,"ms")]]]);
   groups.push(["Netzteil und Klima",[["Leistung",pwr.ok?num(pwr.power,2,"W"):"kein Sensor"],["Strom",pwr.ok?num(pwr.current,0,"mA"):"–"],["Spannung",pwr.ok?num(pwr.load,2,"V"):"–"],["Temperatur",env.ok?num(env.temp,1,"°C"):"kein Sensor"],["Luftdruck",env.ok?num(env.press/100,0,"hPa"):"–"],["Höhe",env.ok?num(env.alt,0,"m"):"–"]]]);
@@ -499,6 +499,7 @@ function mock(){
       bytes:M.t*16000,volume:M.vol,volumeMax:100,presets:names,search:{on:M.seek,loading:false,country:"DE",category:"rock",page:0,index:2,
       countries:["ALL","DE","US","FR","GB"],categories:["ALL","pop","rock","news","classical"],stations:M.seek?["Rock Antenne","Radio Bob","Star FM","Radio 21","Rockland"]:[]}}
     :{type:"tuner",ok:true,band:b[0],fm:fm,frequency:M.f,min:b[1],max:b[2],rssi:34+Math.round(6*Math.sin(M.t/3)),snr:21,rds:"Sie hören hr3 - Mehr Musik",station:"hr3",
+      pty:fm?"Pop":"",pi:fm?"D363":"",rdsTime:fm?"21:14 +01:00":"",stereo:fm,blend:fm?100:0,multipath:fm?4:0,offset:0,chip:"Si4735 Firmware 6.0 Rev. D",
       seek:0,volume:45,volumeMax:63,presets:fm?[8930,10390,9440,8710+90,10110,9870,9120,10650]:[0,0,0,0,0,0,0,0]};
   return {device:"ESP32Radio",model:"RS555",input:M.input,preset:M.preset,hasPresets:!aux,
     freq:aux?"AUX":inet?names[M.preset-1]:(fm?(M.f/100).toFixed(2):String(M.f)),

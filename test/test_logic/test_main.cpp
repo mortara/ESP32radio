@@ -398,6 +398,44 @@ void test_display_ascii_broken_utf8(void)
     TEST_ASSERT_EQUAL_STRING("", out);
 }
 
+// --- SnapToRaster ------------------------------------------------------------
+
+void test_snap_to_raster(void)
+{
+    TEST_ASSERT_EQUAL_UINT16(783, SnapToRaster(783, 9, 300, 3500));   // already on the raster
+    TEST_ASSERT_EQUAL_UINT16(783, SnapToRaster(785, 9, 300, 3500));
+    TEST_ASSERT_EQUAL_UINT16(792, SnapToRaster(788, 9, 300, 3500));
+    TEST_ASSERT_EQUAL_UINT16(6000, SnapToRaster(6002, 5, 5500, 6500));
+    TEST_ASSERT_EQUAL_UINT16(1234, SnapToRaster(1234, 1, 300, 3500)); // no raster
+}
+
+void test_snap_to_raster_stays_inside_band(void)
+{
+    TEST_ASSERT_EQUAL_UINT16(306, SnapToRaster(301, 9, 300, 3500));   // 297 would be below the band
+    TEST_ASSERT_EQUAL_UINT16(270, SnapToRaster(279, 9, 150, 275));    // 279 would be above the band
+    TEST_ASSERT_EQUAL_UINT16(152, SnapToRaster(152, 9, 151, 152));    // band without a channel
+}
+
+// --- RdsClockTimeToUtc -------------------------------------------------------
+
+void test_rds_clock_time(void)
+{
+    // 2026-12-18 21:14 UTC, Modified Julian Date 61392
+    int64_t utc = 0;
+    TEST_ASSERT_TRUE(RdsClockTimeToUtc(0x4001, 0xDFA1, 0x5380, utc));
+    TEST_ASSERT_TRUE(utc == 1797628440LL);
+}
+
+void test_rds_clock_time_rejects_other_groups_and_nonsense(void)
+{
+    int64_t utc = 0;
+    TEST_ASSERT_FALSE(RdsClockTimeToUtc(0x2001, 0xDFA1, 0x5380, utc)); // group 2A (radio text)
+    TEST_ASSERT_FALSE(RdsClockTimeToUtc(0x4801, 0xDFA1, 0x5380, utc)); // group 4B
+    TEST_ASSERT_FALSE(RdsClockTimeToUtc(0x4001, 0xDFA1, 0x8380, utc)); // hour 24
+    TEST_ASSERT_FALSE(RdsClockTimeToUtc(0x4001, 0xDFA1, 0x5F00, utc)); // minute 60
+    TEST_ASSERT_FALSE(RdsClockTimeToUtc(0x4000, 0x0002, 0x0000, utc)); // date before 1970
+}
+
 int main(int, char **)
 {
     UNITY_BEGIN();
@@ -413,6 +451,11 @@ int main(int, char **)
     RUN_TEST(test_wrap_frequency_zero_preset_lands_in_band);
     RUN_TEST(test_wrap_frequency_negative_step_below_zero);
     RUN_TEST(test_wrap_frequency_degenerate_band);
+
+    RUN_TEST(test_snap_to_raster);
+    RUN_TEST(test_snap_to_raster_stays_inside_band);
+    RUN_TEST(test_rds_clock_time);
+    RUN_TEST(test_rds_clock_time_rejects_other_groups_and_nonsense);
 
     RUN_TEST(test_marquee_interval_short_text);
     RUN_TEST(test_marquee_interval_long_text_does_not_underflow);

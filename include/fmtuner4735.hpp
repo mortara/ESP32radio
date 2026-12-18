@@ -21,6 +21,30 @@
 #define SW_BAND_TYPE 2
 #define LW_BAND_TYPE 3
 
+// The library keeps some of its state to itself. This opens up what the tuner
+// needs of it.
+class Si4735Chip : public SI4735
+{
+    public:
+        // setAM() only powers the chip up when the last mode was not AM. After
+        // a powerDown() the mode has to be forgotten, or AM stays switched off.
+        void ForgetMode() { lastMode = 0xFF; }
+
+        // Frequency of the last getStatus(). Unlike getFrequency() this does
+        // not cancel a running station search.
+        uint16_t StatusFrequency()
+        {
+            currentWorkFrequency = ((uint16_t)currentStatus.resp.READFREQH << 8) | currentStatus.resp.READFREQL;
+            return currentWorkFrequency;
+        }
+
+        // Raw blocks of the RDS group read by the last getRdsStatus()
+        uint16_t RdsBlockA() const { return ((uint16_t)currentRdsStatus.resp.BLOCKAH << 8) | currentRdsStatus.resp.BLOCKAL; }
+        uint16_t RdsBlockB() const { return ((uint16_t)currentRdsStatus.resp.BLOCKBH << 8) | currentRdsStatus.resp.BLOCKBL; }
+        uint16_t RdsBlockC() const { return ((uint16_t)currentRdsStatus.resp.BLOCKCH << 8) | currentRdsStatus.resp.BLOCKCL; }
+        uint16_t RdsBlockD() const { return ((uint16_t)currentRdsStatus.resp.BLOCKDH << 8) | currentRdsStatus.resp.BLOCKDL; }
+};
+
 // Si4735 tuner for LW, MW, SW and FM. Only used from the main loop task.
 class FMTuner4735 : public Player
 {
@@ -30,15 +54,25 @@ class FMTuner4735 : public Player
         static const uint8_t BandCount = 7;
         static const uint8_t DefaultBand = 5;       // UKW
 
-        // A station counts as found above this signal level (dBuV)
-        static const uint8_t SeekRssiThreshold = 23;
         // Scan: stay on a found station this long, then continue
         static const unsigned long SeekHoldMs = 6000UL;
-        static const unsigned long SeekStepMs = 100UL;
+        // How often the chip is asked whether its search has finished
+        static const unsigned long SeekPollMs = 100UL;
+        // A search that takes longer than this is given up
+        static const unsigned long SeekTimeoutMs = 90000UL;
 
-        SI4735  *_radio = nullptr;
+        // With a crystal the oscillator needs this long after power up before
+        // the first tune command (AN332)
+        static const uint16_t PowerUpDelayMs = 500;
+
+        // Full scale of the signal meter (dBuV)
+        static const uint8_t SignalMeterMax = 80;
+
+        Si4735Chip *_radio = nullptr;
         bool _active = false;       // tuner chip found
         bool _running = false;      // tuner is the current audio source
+        bool _chipOn = false;       // chip is powered up
+        String _chipInfo;           // part number and firmware of the chip
 
         MqttEntities _mqtt;
         static bool setupMQTT();
@@ -48,13 +82,23 @@ class FMTuner4735 : public Player
         uint16_t previousFrequency = 0;
         uint8_t _rssi = 0;
         uint8_t _snr = 0;
+        // FM only
+        bool _stereo = false;       // stereo pilot found
+        uint8_t _blend = 0;         // stereo blend in % (100 = full stereo)
+        uint8_t _multipath = 0;     // multipath reception in %
+        int8_t _freqOffset = 0;     // offset of the station in kHz
 
         uint16_t _volume = 63;
 
+        // Seek works as a scan: the chip searches the next station, the tuner
+        // stays there for a while and then lets the chip search on.
         Seek _seekmode = Seek::Off;
-        unsigned long _seekStepTimer = 0;
+        bool _seekSearching = false;        // the chip is searching right now
+        bool _seekHolding = false;          // staying on a found station
+        unsigned long _seekPollTimer = 0;
+        unsigned long _seekSearchSince = 0;
         unsigned long _seekHoldSince = 0;
-        bool _seekHolding = false;
+        uint8_t _seekSpacing = 10;          // channel raster of the search
 
         uint8_t _current_station_preset = 0;
         uint16_t _station_presets[Config::PRESET_COUNT] = {0};
@@ -69,6 +113,10 @@ class FMTuner4735 : public Player
         String RDSMessage;
         String RDSStationName;
         String RDSTime;
+        uint16_t _rdsPi = 0;                // programme identification, 0 = unknown
+        uint8_t _rdsPty = 0;                // programme type, 0 = unknown
+        int64_t _rdsUtc = 0;                // clock time sent by the station
+        bool _rdsUtcPending = false;
         unsigned long _lastRDSUpdate = 0;
 
         uint8_t clockdisplaypage = 0;
@@ -129,13 +177,16 @@ class FMTuner4735 : public Player
         } Band;
 
         Band _bands[BandCount] = {
-            {"LW", LW_BAND_TYPE, 150, 279, 150, 3, 4, 0, 0, 0, 32, 0},
+            // The step is the channel raster of the band: 9 kHz on LW and MW,
+            // 5 kHz on SW. The AGC stays on (disableAgc 0), without it strong
+            // stations overdrive the receiver.
+            {"LW", LW_BAND_TYPE, 150, 279, 153, 2, 4, 0, 0, 0, 32, 0},
             {"MW", MW_BAND_TYPE, 300, 3500, 783, 2, 4, 0, 0, 0, 32, 0},
-            {"SW1", SW_BAND_TYPE, 4000, 5500, 4885, 1, 4, 1, 0, 0, 32, 0},
-            {"SW2", SW_BAND_TYPE, 5500, 6500, 6000, 1, 4, 1, 0, 0, 32, 0},
-            {"SW3", SW_BAND_TYPE, 7200, 8000, 7200, 1, 4, 1, 0, 0, 40, 0},
+            {"SW1", SW_BAND_TYPE, 4000, 5500, 4885, 1, 4, 0, 0, 0, 32, 0},
+            {"SW2", SW_BAND_TYPE, 5500, 6500, 6000, 1, 4, 0, 0, 0, 32, 0},
+            {"SW3", SW_BAND_TYPE, 7200, 8000, 7200, 1, 4, 0, 0, 0, 40, 0},
             {"UKW", FM_BAND_TYPE, 8790, 10800, 10390, 0, 0, 1, 0, 0, 0, 0},
-            {"ALL", SW_BAND_TYPE, 150, 30000, 15000, 0, 4, 1, 0, 0, 48, 0} // All band. LW, MW and SW (from 150kHz to 30MHz)
+            {"ALL", SW_BAND_TYPE, 150, 30000, 15000, 1, 4, 0, 0, 0, 48, 0} // All band. LW, MW and SW (from 150kHz to 30MHz)
         };
 
         bool bandValid() const { return _currentBand >= 0 && _currentBand < BandCount; }
@@ -144,7 +195,10 @@ class FMTuner4735 : public Player
         uint16_t setFrequency(int32_t freq);
         void step(int32_t delta);
         void startSeek(Seek direction);
+        void seekNext(unsigned long now);
+        void stopSeek();
         void seekLoop(unsigned long now);
+        void powerDown();
         void clearRDS();
         void checkRDS();
         void readSignal();
@@ -175,6 +229,10 @@ class FMTuner4735 : public Player
 
         // Tunes to a frequency of the current band (FM: 10 kHz units, AM: kHz)
         void TuneTo(uint16_t frequency);
+
+        // Clock time (UTC) sent by the current FM station via RDS. True once
+        // for every time signal received, which stations send every minute.
+        bool TakeRdsTime(time_t &utc);
 };
 
 #endif
