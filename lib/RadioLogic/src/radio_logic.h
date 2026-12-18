@@ -467,6 +467,69 @@ inline size_t ToDisplayAscii(const char *utf8, char *out, size_t outSize)
     return pos;
 }
 
+// ---- Station presets, as edited on the web page ----------------------------
+
+// A station name: 1 to 40 characters (not bytes, so umlauts count once), no
+// control characters and not blank.
+inline bool ValidStationName(const char *name)
+{
+    if (name == NULL)
+        return false;
+
+    size_t characters = 0;
+    bool visible = false;
+
+    for (const unsigned char *p = (const unsigned char *)name; *p != 0; p++)
+    {
+        if (*p < 0x20 || *p == 0x7F)
+            return false;
+
+        if (*p != ' ')
+            visible = true;
+
+        // Continuation bytes of a UTF-8 sequence do not start a character
+        if ((*p & 0xC0) != 0x80)
+            characters++;
+    }
+
+    return visible && characters <= 40;
+}
+
+// A stream address: http:// or https:// followed by something, at most 250
+// bytes, without blanks or control characters (which could smuggle extra
+// lines into the HTTP request).
+inline bool ValidStreamUrl(const char *url)
+{
+    if (url == NULL)
+        return false;
+
+    size_t prefix = 0;
+    if (strncmp(url, "http://", 7) == 0)
+        prefix = 7;
+    else if (strncmp(url, "https://", 8) == 0)
+        prefix = 8;
+    else
+        return false;
+
+    size_t length = strlen(url);
+    if (length <= prefix || length > 250)
+        return false;
+
+    for (const unsigned char *p = (const unsigned char *)url; *p != 0; p++)
+    {
+        if (*p <= 0x20 || *p == 0x7F)
+            return false;
+    }
+
+    return true;
+}
+
+// A tuner preset: a frequency inside the band, or 0 for "not used".
+inline bool ValidPresetFrequency(uint32_t freq, uint16_t minimum, uint16_t maximum)
+{
+    return freq == 0 || (freq >= minimum && freq <= maximum);
+}
+
 } // namespace RadioLogic
 
 #endif

@@ -207,8 +207,23 @@ class FMTuner4735 : public Player
         void SavePresets();
         void LoadPresets();
 
+        // The bands with a button on the radio (everything but "ALL")
+        static const uint8_t EditableBands = 6;
+        uint32_t _presetsVersion = 0;   // changes whenever a preset changes
+        void readBandPresets(uint8_t bandIdx, uint16_t out[Config::PRESET_COUNT], uint8_t *lastPreset);
+        bool writeBandPresets(uint8_t bandIdx, const uint16_t list[Config::PRESET_COUNT], int lastPreset);
+
     public:
         FMTuner4735();
+
+        // Station presets of all bands, as edited on the web page.
+        // Frequencies are in the unit of the band (FM: 10 kHz, AM: kHz), 0 = not used.
+        void StationsJson(JsonArray out);
+        // Index of a band by its name ("LW" ... "UKW"), -1 if there is none
+        int BandIndex(const String &bandName) const;
+        // Replaces the presets of a band. Nothing changes unless every entry is valid.
+        bool SetBandPresets(const String &bandName, const uint16_t list[Config::PRESET_COUNT]);
+        uint32_t PresetsVersion() const { return _presetsVersion; }
 
         // Band (0 = LW ... 5 = UKW) to use. Takes effect immediately when the
         // tuner is running, otherwise at the next Start().

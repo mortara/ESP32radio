@@ -181,7 +181,7 @@ select{font:inherit;color:#e9dfc8;background:#15110f;border:1px solid #57493e;bo
     <header class="badge">
       <h1 id="model">RS 555</h1>
       <p>Synthesizer-Receiver mit Internetradio</p>
-      <span class="link"><a href="/config/">Einstellungen</a><a href="/webserial">Konsole</a></span>
+      <span class="link"><a href="/stations">Stationen</a><a href="/config/">Einstellungen</a><a href="/webserial">Konsole</a></span>
     </header>
 
     <div class="glass off" id="glass">
@@ -279,6 +279,7 @@ select{font:inherit;color:#e9dfc8;background:#15110f;border:1px solid #57493e;bo
   <h2>Typenschild und Messwerte</h2>
   <div class="plate" id="plate"></div>
   <div class="foot">
+    <a href="/stations">Stationen</a>
     <a href="/config/">Einstellungen</a>
     <a href="/config/logs.html">Protokoll</a>
     <a href="/webserial">Konsole</a>
@@ -515,7 +516,7 @@ function mockSend(w){
   else if(c==="+")M.vol=Math.min(100,M.vol+4);else if(c==="-")M.vol=Math.max(0,M.vol-4);
   else if(c==="s")M.spk=!M.spk;else if(c==="x")M.fan=true;else if(c==="X")M.fan=false;
   else if(c==="o")M.f+=10;else if(c==="i")M.f-=10;else if(c==="I")M.f+=50;else if(c==="O")M.f-=50;
-  else if(c==="t")M.seek=!M.seek;else if(c==="p")M.psave=Math.min(3,M.psave+1);else if(c==="P")M.psave=Math.max(0,M.psave-1);
+  else if(c==="t")M.seek=!M.seek;else if(c==="p")M.psave=Math.min(2,M.psave+1);else if(c==="P")M.psave=Math.max(0,M.psave-1);
 }
 
 buildKeys();

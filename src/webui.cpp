@@ -7,6 +7,8 @@
 // web/index.html, see board_build.embed_txtfiles in platformio.ini
 extern const char webui_page_start[] asm("_binary_web_index_html_start");
 extern const char webui_page_end[] asm("_binary_web_index_html_end");
+extern const char webui_stations_start[] asm("_binary_web_stations_html_start");
+extern const char webui_stations_end[] asm("_binary_web_stations_html_end");
 
 namespace
 {
@@ -14,6 +16,7 @@ namespace
 
     SemaphoreHandle_t s_lock = nullptr;
     String s_state = "{}";
+    String s_stations = "{}";
     std::atomic<uint32_t> s_lastRequest{0};
     std::atomic<bool> s_requested{false};
 
@@ -32,7 +35,7 @@ namespace
         return origin.equalsIgnoreCase(request->host());
     }
 
-    void handlePage(AsyncWebServerRequest *request)
+    void sendEmbedded(AsyncWebServerRequest *request, const char *start, const char *end)
     {
         // Setup access point without WiFi: the visitor wants the WiFi settings
         if(!WiFi.isConnected())
@@ -42,13 +45,106 @@ namespace
         }
 
         // The embedded text ends with a 0 byte that is not part of the page
-        size_t length = (size_t)(webui_page_end - webui_page_start);
-        if(length > 0 && webui_page_start[length - 1] == 0)
+        size_t length = (size_t)(end - start);
+        if(length > 0 && start[length - 1] == 0)
             length--;
 
-        AsyncWebServerResponse *response = request->beginResponse(200, "text/html; charset=utf-8", (const uint8_t *)webui_page_start, length);
+        AsyncWebServerResponse *response = request->beginResponse(200, "text/html; charset=utf-8", (const uint8_t *)start, length);
         response->addHeader("Cache-Control", "no-cache");
         request->send(response);
+    }
+
+    void handlePage(AsyncWebServerRequest *request)
+    {
+        sendEmbedded(request, webui_page_start, webui_page_end);
+    }
+
+    void handleStationsPage(AsyncWebServerRequest *request)
+    {
+        sendEmbedded(request, webui_stations_start, webui_stations_end);
+    }
+
+    // A form field of a POST request. False if it is missing or too long.
+    bool formField(AsyncWebServerRequest *request, const char *name, size_t maxLength, String &out)
+    {
+        if(!request->hasParam(name, true))
+            return false;
+
+        out = request->getParam(name, true)->value();
+        return out.length() <= maxLength;
+    }
+
+    void handleStations(AsyncWebServerRequest *request)
+    {
+        String copy;
+        if(s_lock != nullptr && xSemaphoreTake(s_lock, pdMS_TO_TICKS(200)) == pdTRUE)
+        {
+            copy = s_stations;
+            xSemaphoreGive(s_lock);
+        }
+        else
+        {
+            copy = "{}";
+        }
+
+        AsyncWebServerResponse *response = request->beginResponse(200, "application/json", copy);
+        response->addHeader("Cache-Control", "no-store");
+        request->send(response);
+    }
+
+    void handleStationsSave(AsyncWebServerRequest *request)
+    {
+        if(!sameOrigin(request))
+        {
+            request->send(403, "text/plain", "Forbidden");
+            return;
+        }
+
+        String list, data;
+        if(!formField(request, "list", 8, list) || !formField(request, "data", 4096, data) || list.length() == 0)
+        {
+            request->send(400, "text/plain", "Bad request");
+            return;
+        }
+
+        if(!UiQueue.Post([list, data]() { _radio.SaveStations(list, data); }))
+        {
+            request->send(503, "text/plain", "Busy");
+            return;
+        }
+
+        request->send(204);
+    }
+
+    void handleStationsPlay(AsyncWebServerRequest *request)
+    {
+        if(!sameOrigin(request))
+        {
+            request->send(403, "text/plain", "Forbidden");
+            return;
+        }
+
+        String list, name, value;
+        if(!formField(request, "list", 8, list) || !formField(request, "value", 250, value) || list.length() == 0)
+        {
+            request->send(400, "text/plain", "Bad request");
+            return;
+        }
+
+        // Only internet stations have a name
+        if(request->hasParam("name", true) && !formField(request, "name", 160, name))
+        {
+            request->send(400, "text/plain", "Bad request");
+            return;
+        }
+
+        if(!UiQueue.Post([list, name, value]() { _radio.PlayStation(list, name, value); }))
+        {
+            request->send(503, "text/plain", "Busy");
+            return;
+        }
+
+        request->send(204);
     }
 
     void handleState(AsyncWebServerRequest *request)
@@ -134,11 +230,31 @@ namespace WebUi
         pmCommonLib.WebServer.RegisterOn("/", handlePage);
         pmCommonLib.WebServer.RegisterOn("/api/state", handleState);
         pmCommonLib.WebServer.RegisterOn("/api/cmd", handleCommand, HTTP_POST);
+
+        // None of these paths is a sub path of another one: the server would
+        // hand "/api/stations/..." to the handler of "/api/stations".
+        pmCommonLib.WebServer.RegisterOn("/stations", handleStationsPage);
+        pmCommonLib.WebServer.RegisterOn("/api/stations", handleStations);
+        pmCommonLib.WebServer.RegisterOn("/api/stations-save", handleStationsSave, HTTP_POST);
+        pmCommonLib.WebServer.RegisterOn("/api/stations-play", handleStationsPlay, HTTP_POST);
     }
 
     bool Wanted()
     {
         return s_requested && (millis() - s_lastRequest.load()) < WantedForMs;
+    }
+
+    void PublishStations(String &&json)
+    {
+        if(s_lock == nullptr)
+            return;
+
+        // Rare and must not get lost, so this waits for the lock
+        if(xSemaphoreTake(s_lock, portMAX_DELAY) == pdTRUE)
+        {
+            s_stations = std::move(json);
+            xSemaphoreGive(s_lock);
+        }
     }
 
     void Publish(String &&json)

@@ -490,8 +490,8 @@ void Radio::EnterPowerSaveMode(int lvl)
 {
     if(lvl < 0)
         lvl = 0;
-    if(lvl > 3)
-        lvl = 3;
+    if(lvl > 2)
+        lvl = 2;
 
     pmLogging.LogLn("Entering powersaving mode " + String(lvl));
 
@@ -507,26 +507,10 @@ void Radio::EnterPowerSaveMode(int lvl)
             _freq_display->TurnOnOff(true);
             ClockDisplay.TurnOnOff(false);
             break;
-        case 2: // maximal power saving
+        default: // maximal power saving: both displays off, sound stays on
             _freq_display->TurnOnOff(false);
             ClockDisplay.TurnOnOff(false);
             break;
-        default: // displays and speaker off
-            _freq_display->TurnOnOff(false);
-            ClockDisplay.TurnOnOff(false);
-            if(_spk->IsOn())
-            {
-                _spk->TurnOff();
-                _speakerOffByPowerSave = true;
-            }
-            break;
-    }
-
-    // Coming back from the deepest level turns the speaker on again
-    if(lvl < 3 && _speakerOffByPowerSave)
-    {
-        _spk->TurnOn();
-        _speakerOffByPowerSave = false;
     }
 
     updatePresetLed();
@@ -702,6 +686,14 @@ void Radio::Loop()
         WebUi::Publish(buildWebState());
     }
 
+    uint32_t stationsVersion = _inetRadio->PresetsVersion() + _fmtuner->PresetsVersion();
+    if(!_stationsPublished || stationsVersion != _stationsVersion)
+    {
+        _stationsPublished = true;
+        _stationsVersion = stationsVersion;
+        publishStations();
+    }
+
     // Let lower priority tasks run
     delay(1);
 }
@@ -732,6 +724,95 @@ void Radio::HandleWebAction(const String &action, const String &value)
         if(_player == _fmtuner && frequency > 0 && frequency <= 65535)
             _fmtuner->TuneTo((uint16_t)frequency);
     }
+}
+
+// The preset lists for the stations page. They only change when somebody
+// saves a station, so this is published on change instead of on a timer.
+void Radio::publishStations()
+{
+    JsonDocument doc;
+
+    _inetRadio->StationsJson(doc["inet"].to<JsonArray>());
+    _fmtuner->StationsJson(doc["bands"].to<JsonArray>());
+
+    String json;
+    serializeJson(doc, json);
+    WebUi::PublishStations(std::move(json));
+}
+
+// list: "inet" or the name of a tuner band. json: an array with one entry per
+// preset button, {"name":..,"url":..} for internet radio, a frequency for the
+// tuner. The list is taken over completely or not at all.
+void Radio::SaveStations(const String &list, const String &json)
+{
+    if(OTAOnly || !setupdone)
+        return;
+
+    JsonDocument doc;
+    bool ok = !deserializeJson(doc, json) && doc.is<JsonArray>() && doc.as<JsonArray>().size() == Config::PRESET_COUNT;
+
+    if(ok && list == "inet")
+    {
+        InternetRadio::Station stations[Config::PRESET_COUNT];
+        for(uint8_t i = 0; i < Config::PRESET_COUNT; i++)
+        {
+            stations[i].name = doc[i]["name"] | "";
+            stations[i].url = doc[i]["url"] | "";
+        }
+
+        ok = _inetRadio->SetPresets(stations);
+    }
+    else if(ok)
+    {
+        uint16_t frequencies[Config::PRESET_COUNT];
+        for(uint8_t i = 0; i < Config::PRESET_COUNT && ok; i++)
+        {
+            // Anything but a whole number in range is refused, not rounded
+            ok = doc[i].is<uint16_t>();
+            frequencies[i] = ok ? doc[i].as<uint16_t>() : 0;
+        }
+
+        ok = ok && _fmtuner->SetBandPresets(list, frequencies);
+    }
+
+    pmLogging.LogLn(String(ok ? "Stations saved: " : "Stations rejected: ") + list);
+
+    if(ok && _player != nullptr)
+    {
+        _currentPreset = _player->CurrentPreset();
+        updatePresetLed();
+    }
+}
+
+// Plays a station of the stations page without storing it. value is the
+// stream address (list "inet") or the frequency in the unit of the band.
+void Radio::PlayStation(const String &list, const String &name, const String &value)
+{
+    if(OTAOnly || !setupdone)
+        return;
+
+    pmLogging.LogLn("Web: play " + list + " " + value);
+
+    if(list == "inet")
+    {
+        if(!InternetRadio::ValidStation({name, value}))
+            return;
+
+        ExecuteCommand(Command::InputInternet);
+        if(_player == _inetRadio)
+            _inetRadio->PlayUrl(name, value);
+        return;
+    }
+
+    int band = _fmtuner->BandIndex(list);
+    long frequency = value.toInt();
+    if(band < 0 || frequency <= 0 || frequency > 65535)
+        return;
+
+    // The input buttons LW .. FM are the bands 0 .. 5
+    ExecuteCommand(static_cast<Command>('a' + band));
+    if(_player == _fmtuner)
+        _fmtuner->TuneTo((uint16_t)frequency);
 }
 
 String Radio::buildWebState()
@@ -842,7 +923,6 @@ void Radio::SwitchInput(uint8_t newinput)
         _channel->SetChannel(new_output);
         _currentOutput = new_output;
         _spk->TurnOn();
-        _speakerOffByPowerSave = false;
     }
 
     _currentInput = newinput;

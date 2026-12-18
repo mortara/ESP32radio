@@ -80,6 +80,7 @@ class InternetRadio : public Player
             {"NRW Rockradio", "http://rnrw.cast.addradio.de/rnrw-0182/deinrock/low/stream.mp3"}};
 
         uint8_t _current_station_preset = 0;
+        uint32_t _presetsVersion = 0;   // changes whenever a preset changes
         bool _running = false;
 
         Station _playing;           // what the audio task has been asked to play
@@ -163,6 +164,15 @@ class InternetRadio : public Player
         void SetSeekCountry(String country);
         void SetSeekCategory(String category);
         void SetStation(String name);
+
+        // Station presets, as edited on the web page
+        static bool ValidStation(const Station &station);
+        void StationsJson(JsonArray out);
+        // Replaces all presets. Nothing changes unless every entry is valid.
+        bool SetPresets(const Station list[Config::PRESET_COUNT]);
+        // Plays an address without storing it anywhere
+        void PlayUrl(const String &name, const String &url);
+        uint32_t PresetsVersion() const { return _presetsVersion; }
 };
 
 #endif

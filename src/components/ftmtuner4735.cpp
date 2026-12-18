@@ -595,23 +595,22 @@ void FMTuner4735::SaveCurrentChannel(uint8_t preset)
 
     pmLogging.LogLn("Saving frequency " + String(currentFrequency)+ " as preset " + preset);
     _station_presets[preset] = currentFrequency;
+    _presetsVersion++;
 
     SavePresets();
 }
 
-void FMTuner4735::LoadPresets()
+// Presets of any band as they are stored, without touching the current band
+void FMTuner4735::readBandPresets(uint8_t bandIdx, uint16_t out[Config::PRESET_COUNT], uint8_t *lastPreset)
 {
-    if(!bandValid())
-        return;
+    const Band &b = _bands[bandIdx];
 
-    pmLogging.LogLn("Load presets for band " + String(_currentBand));
-
-    const Band &b = _bands[_currentBand];
-
+    // A band that was never saved has its default frequency on the first button
     for(uint8_t i = 0; i < Config::PRESET_COUNT; i++)
-        _station_presets[i] = 0;
-    _station_presets[0] = b.currentFreq;
-    _current_station_preset = 0;
+        out[i] = 0;
+    out[0] = b.currentFreq;
+    if(lastPreset != nullptr)
+        *lastPreset = 0;
 
     Preferences _prefs;
     String prefname = "radio_tuner_" + String(b.bandName);
@@ -624,13 +623,149 @@ void FMTuner4735::LoadPresets()
     for(uint8_t i = 0; i < Config::PRESET_COUNT; i++)
     {
         String key = "PRESET_" + String(i);
-        _station_presets[i] = _prefs.getUShort(key.c_str(), _station_presets[i]);
+        out[i] = _prefs.getUShort(key.c_str(), out[i]);
     }
 
-    uint16_t last = _prefs.getUShort("LASTPRESET", 0);
-    _current_station_preset = last < Config::PRESET_COUNT ? (uint8_t)last : 0;
+    if(lastPreset != nullptr)
+    {
+        uint16_t last = _prefs.getUShort("LASTPRESET", 0);
+        *lastPreset = last < Config::PRESET_COUNT ? (uint8_t)last : 0;
+    }
 
     _prefs.end();
+}
+
+// lastPreset < 0: leave the stored "last used preset" alone
+bool FMTuner4735::writeBandPresets(uint8_t bandIdx, const uint16_t list[Config::PRESET_COUNT], int lastPreset)
+{
+    const Band &b = _bands[bandIdx];
+
+    Preferences _prefs;
+    String prefname = "radio_tuner_" + String(b.bandName);
+    if(!_prefs.begin(prefname.c_str(), false))
+    {
+        pmLogging.LogLn("Could not open preset file " + prefname);
+        return false;
+    }
+
+    // Only changed values are written, to spare the flash
+    for(uint8_t i = 0; i < Config::PRESET_COUNT; i++)
+    {
+        String key = "PRESET_" + String(i);
+        if(!_prefs.isKey(key.c_str()) || _prefs.getUShort(key.c_str(), 0) != list[i])
+            _prefs.putUShort(key.c_str(), list[i]);
+    }
+
+    if(lastPreset >= 0 && (!_prefs.isKey("LASTPRESET") || _prefs.getUShort("LASTPRESET", 0) != lastPreset))
+        _prefs.putUShort("LASTPRESET", (uint16_t)lastPreset);
+
+    _prefs.end();
+    return true;
+}
+
+void FMTuner4735::StationsJson(JsonArray out)
+{
+    for(uint8_t i = 0; i < EditableBands; i++)
+    {
+        const Band &b = _bands[i];
+
+        uint16_t stored[Config::PRESET_COUNT];
+        const uint16_t *list = stored;
+
+        // The current band may hold changes that have not been saved yet
+        if(i == _currentBand)
+            list = _station_presets;
+        else
+            readBandPresets(i, stored, nullptr);
+
+        JsonObject band = out.add<JsonObject>();
+        band["id"] = b.bandName;
+        band["input"] = i + 1;
+        band["fm"] = b.bandType == FM_BAND_TYPE;
+        band["min"] = b.minimumFreq;
+        band["max"] = b.maximumFreq;
+
+        JsonArray presets = band["presets"].to<JsonArray>();
+        for(uint8_t n = 0; n < Config::PRESET_COUNT; n++)
+            presets.add(list[n]);
+    }
+}
+
+int FMTuner4735::BandIndex(const String &bandName) const
+{
+    for(uint8_t i = 0; i < EditableBands; i++)
+    {
+        if(bandName == _bands[i].bandName)
+            return i;
+    }
+
+    return -1;
+}
+
+bool FMTuner4735::SetBandPresets(const String &bandName, const uint16_t list[Config::PRESET_COUNT])
+{
+    int bandIdx = BandIndex(bandName);
+    if(bandIdx < 0)
+        return false;
+
+    const Band &b = _bands[bandIdx];
+    for(uint8_t i = 0; i < Config::PRESET_COUNT; i++)
+    {
+        if(!RadioLogic::ValidPresetFrequency(list[i], b.minimumFreq, b.maximumFreq))
+            return false;
+    }
+
+    if(!writeBandPresets((uint8_t)bandIdx, list, -1))
+        return false;
+
+    _presetsVersion++;
+
+    // The current band also lives in memory, and that copy is what gets
+    // saved when the band is left
+    if(bandIdx == _currentBand)
+    {
+        // Is the radio on the frequency of the current preset button? After
+        // tuning by hand it is not, and then a new list changes nothing.
+        uint16_t playing = _station_presets[_current_station_preset];
+        bool onPreset = _running && playing != 0 && currentFrequency == playing;
+
+        for(uint8_t i = 0; i < Config::PRESET_COUNT; i++)
+            _station_presets[i] = list[i];
+
+        if(onPreset && list[_current_station_preset] != playing)
+        {
+            // The frequency may only have moved to another button
+            int moved = -1;
+            for(uint8_t i = 0; i < Config::PRESET_COUNT && moved < 0; i++)
+            {
+                if(list[i] == playing)
+                    moved = i;
+            }
+
+            if(moved >= 0)
+            {
+                _current_station_preset = (uint8_t)moved;
+                writeBandPresets((uint8_t)bandIdx, _station_presets, _current_station_preset);
+            }
+            else if(list[_current_station_preset] != 0)
+            {
+                // The button got a new frequency: follow it
+                SwitchPreset(_current_station_preset);
+            }
+        }
+    }
+
+    return true;
+}
+
+void FMTuner4735::LoadPresets()
+{
+    if(!bandValid())
+        return;
+
+    pmLogging.LogLn("Load presets for band " + String(_currentBand));
+
+    readBandPresets((uint8_t)_currentBand, _station_presets, &_current_station_preset);
 }
 
 void FMTuner4735::SavePresets()
@@ -640,28 +775,7 @@ void FMTuner4735::SavePresets()
 
     pmLogging.LogLn("Save presets band " + String(_currentBand));
 
-    const Band &b = _bands[_currentBand];
-
-    Preferences _prefs;
-    String prefname = "radio_tuner_" + String(b.bandName);
-    if(!_prefs.begin(prefname.c_str(), false))
-    {
-        pmLogging.LogLn("Could not open preset file " + prefname);
-        return;
-    }
-
-    // Only changed values are written, to spare the flash
-    for(uint8_t i = 0; i < Config::PRESET_COUNT; i++)
-    {
-        String key = "PRESET_" + String(i);
-        if(!_prefs.isKey(key.c_str()) || _prefs.getUShort(key.c_str(), 0) != _station_presets[i])
-            _prefs.putUShort(key.c_str(), _station_presets[i]);
-    }
-
-    if(!_prefs.isKey("LASTPRESET") || _prefs.getUShort("LASTPRESET", 0) != _current_station_preset)
-        _prefs.putUShort("LASTPRESET", _current_station_preset);
-
-    _prefs.end();
+    writeBandPresets((uint8_t)_currentBand, _station_presets, _current_station_preset);
 }
 
 static String UpdateRDSMessage(const String &oldmsg, const char *newmsg)

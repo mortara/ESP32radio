@@ -95,7 +95,6 @@ class Radio
         bool _fanFailsafe = false;
 
         int _powersavemode = 0;
-        bool _speakerOffByPowerSave = false;
 
         // Firmware update over the air is running
         bool _otaActive = false;
@@ -122,6 +121,9 @@ class Radio
         void handleMqttMessage(const String &topic, const String &msg);
         String buildWebState();
         unsigned long _lastWebState = 0;
+        void publishStations();
+        bool _stationsPublished = false;
+        uint32_t _stationsVersion = 0;
         void scanI2C();
         void updatePresetLed();
 
@@ -133,6 +135,12 @@ class Radio
         // What the web page can do beyond the plain commands:
         // "country", "category", "station" (internet radio search), "tune"
         void HandleWebAction(const String &action, const String &value);
+
+        // The stations page: store a whole preset list ("inet" or a tuner
+        // band), or play one of its entries without storing it
+        void SaveStations(const String &list, const String &json);
+        void PlayStation(const String &list, const String &name, const String &value);
+
         void SwitchInput(uint8_t newinput);
         void ShowPercentage(int value, int max);
         void EnterPowerSaveMode(int lvl);

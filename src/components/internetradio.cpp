@@ -710,6 +710,7 @@ void InternetRadio::SwitchPreset(uint8_t num)
         {
             pmLogging.LogLn("Saving " + _playing.name + " as preset " + String(num + 1));
             _presets[num] = _playing;
+            _presetsVersion++;
             SavePresets();
         }
         return;
@@ -925,6 +926,7 @@ void InternetRadio::Loop()
             {
                 pmLogging.LogLn("Saving " + _playing.name + " as preset " + String(_current_station_preset + 1));
                 _presets[_current_station_preset] = _playing;
+                _presetsVersion++;
                 SavePresets();
             }
 
@@ -971,6 +973,90 @@ void InternetRadio::SetStation(String name)
             return;
         }
     }
+}
+
+bool InternetRadio::ValidStation(const Station &station)
+{
+    return RadioLogic::ValidStationName(station.name.c_str()) && RadioLogic::ValidStreamUrl(station.url.c_str());
+}
+
+void InternetRadio::StationsJson(JsonArray out)
+{
+    for(uint8_t i = 0; i < Config::PRESET_COUNT; i++)
+    {
+        JsonObject station = out.add<JsonObject>();
+        station["name"] = _presets[i].name;
+        station["url"] = _presets[i].url;
+    }
+}
+
+bool InternetRadio::SetPresets(const Station list[Config::PRESET_COUNT])
+{
+    Station cleaned[Config::PRESET_COUNT];
+
+    for(uint8_t i = 0; i < Config::PRESET_COUNT; i++)
+    {
+        cleaned[i] = list[i];
+        cleaned[i].name.trim();
+        cleaned[i].url.trim();
+
+        if(!ValidStation(cleaned[i]))
+            return false;
+    }
+
+    // Is the station of the current preset button what is playing right now?
+    bool onPreset = _running && !_seekmode && _playing.url == _presets[_current_station_preset].url;
+
+    for(uint8_t i = 0; i < Config::PRESET_COUNT; i++)
+        _presets[i] = cleaned[i];
+
+    _presetsVersion++;
+
+    if(onPreset && _presets[_current_station_preset].url != _playing.url)
+    {
+        // The playing station may only have moved to another button
+        int moved = -1;
+        for(uint8_t i = 0; i < Config::PRESET_COUNT && moved < 0; i++)
+        {
+            if(_presets[i].url == _playing.url)
+                moved = i;
+        }
+
+        if(moved >= 0)
+        {
+            _current_station_preset = (uint8_t)moved;
+        }
+        else
+        {
+            // The button got a new address: follow it
+            play(_presets[_current_station_preset]);
+        }
+    }
+
+    // Possibly renamed
+    if(onPreset)
+        _playing.name = _presets[_current_station_preset].name;
+
+    SavePresets();
+
+    if(onPreset)
+        UpdateMQTT();
+
+    return true;
+}
+
+void InternetRadio::PlayUrl(const String &name, const String &url)
+{
+    Station station = {name, url};
+    station.name.trim();
+    station.url.trim();
+
+    if(!_running || !ValidStation(station))
+        return;
+
+    _stationSwitchPending = false;
+    play(station);
+    UpdateMQTT();
 }
 
 void InternetRadio::LoadPresets()
