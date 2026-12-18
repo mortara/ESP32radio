@@ -18,7 +18,7 @@ namespace Pins
     constexpr int SPEAKER_RELAIS = 21;
     constexpr int FAN = 10;
 
-    // VS1053 (software SPI)
+    // VS1053 (hardware SPI, routed to these pins)
     constexpr int VS1053_CLK = 6;
     constexpr int VS1053_MISO = 7;
     constexpr int VS1053_MOSI = 18;

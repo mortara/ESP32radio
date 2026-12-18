@@ -27,8 +27,15 @@ void VS1053Player::Setup()
 
     _lock = xSemaphoreCreateMutex();
 
-    _player = new Adafruit_VS1053_FilePlayer(Pins::VS1053_MOSI, Pins::VS1053_MISO, Pins::VS1053_CLK, Pins::VS1053_RESET,
-                                             Pins::VS1053_MP3_CS, Pins::VS1053_XDCS, Pins::VS1053_DREQ, Pins::VS1053_SD_CS);
+    // Hardware SPI on purpose. The software SPI of Adafruit BusIO changes its
+    // pins by reading and writing back the whole GPIO output register. Done
+    // from the audio task, that takes back pin changes the main loop makes at
+    // the same moment on the other core: the frequency display got corrupted
+    // data while a stream played.
+    SPI.begin(Pins::VS1053_CLK, Pins::VS1053_MISO, Pins::VS1053_MOSI);
+
+    _player = new Adafruit_VS1053_FilePlayer(Pins::VS1053_RESET, Pins::VS1053_MP3_CS, Pins::VS1053_XDCS,
+                                             Pins::VS1053_DREQ, Pins::VS1053_SD_CS);
     if (! _player->begin()) { // initialise the music player
         pmLogging.LogLn("Couldn't find VS1053, do you have the right pins defined?");
     }
