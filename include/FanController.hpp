@@ -1,14 +1,19 @@
 #include <Arduino.h>
 #include "pmCommonLib.hpp"
 
+#ifndef FANCONTROLLER_H
+#define FANCONTROLLER_H
+
 class FanController
 {
-        uint8_t pwmpin = 0;
-        uint8_t pwmchannel = 0;
+    private:
+        int pwmpin = -1;
     public:
-        void Begin(uint8_t pin);
+        void Begin(int pin);
         void StartFan();
         void StopFan();
         bool FanState = false;
 
 };
+
+#endif

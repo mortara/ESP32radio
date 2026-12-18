@@ -8,15 +8,12 @@
 class RotaryEncoderClass
 {
     private:
-        int64_t counter = 0;
-        int64_t lastCounter = 0;
-
         ESP32Encoder encoder;
-        uint8_t _sw;
+        uint8_t _sw = 0;
 
         int SW_OLD = 0;
         
-        unsigned long _lastread;
+        unsigned long _lastread = 0;
         bool running = false;
 
     public:

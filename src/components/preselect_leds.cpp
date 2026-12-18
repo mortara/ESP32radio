@@ -29,6 +29,9 @@ PreselectLeds::PreselectLeds(TwoWire *twowire, uint8_t adr) : i2cdevice(twowire,
 
 void PreselectLeds::ShowPercentage(int value, int max)
 {
+    if(!isActive() || _pcf8754 == nullptr || max <= 0)
+        return;
+
     int perc = (int)((float)value / (float)max * 8.0);
 
     PCF8574::DigitalInput digitalInput;
@@ -64,10 +67,8 @@ void PreselectLeds::ShowPercentage(int value, int max)
 
 void PreselectLeds::SetLed(uint8_t num)
 {
-    if(!isActive())
+    if(!isActive() || _pcf8754 == nullptr)
         return;
-
-    pmLogging.LogLn("preselect led on: " + String(num));
 
     PCF8574::DigitalInput digitalInput;
 
@@ -82,7 +83,7 @@ void PreselectLeds::SetLed(uint8_t num)
 
     _pcf8754->digitalWriteAll(digitalInput);
 
-    if(num < 0 || num > 8)
+    if(num > 7)
         return;
 
     delay(10);

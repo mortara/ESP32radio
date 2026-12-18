@@ -66,9 +66,6 @@ void ChannelSwitch::SetChannel(uint8_t channel)
     digitalInput.p6 = offval;
     digitalInput.p7 = offval;
 
-    int rs = (channel - 1) * 2;
-    int rs2 = rs +1;
-
     switch(channel)
     {
         case 1:

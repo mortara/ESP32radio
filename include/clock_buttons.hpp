@@ -1,23 +1,24 @@
 #include <Arduino.h>
-#include <Wire.h>
-#include <SPI.h>
-#include "PCF8574.h"
-#include "pmCommonLib.hpp"
+#include "buttonpanel.hpp"
 
-class ClockButtons : i2cdevice
+#ifndef CLOCKBUTTONS_H
+#define CLOCKBUTTONS_H
+
+class ClockButtons
 {
     private:
-        PCF8574 *_pcf;
-        unsigned long _lastRead = 0;
-        
-        bool button1_pressed = false;
-        bool button2_pressed = false;
+        ButtonPanel _panel{"clock buttons"};
 
-        bool _active = false;
-        int readInputs();
     public:
         ClockButtons(TwoWire* twowire, uint8_t adr);
         void DisplayInfo();
-        int Loop();
 
+        // Button (1..8) that is down right now, 0 if none. Not debounced;
+        // used at boot to detect the "OTA only" key.
+        int ReadButton();
+
+        // Returns 1..8 once when a button is pressed, 0 otherwise
+        int Loop();
 };
+
+#endif

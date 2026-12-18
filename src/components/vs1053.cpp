@@ -1,85 +1,136 @@
 #include "vs1053.hpp"
+#include <radio_logic.h>
 
+namespace
+{
+    // Takes the chip lock for the lifetime of the object
+    class ChipLock
+    {
+        SemaphoreHandle_t _lock;
+    public:
+        explicit ChipLock(SemaphoreHandle_t lock) : _lock(lock)
+        {
+            if(_lock != nullptr)
+                xSemaphoreTake(_lock, portMAX_DELAY);
+        }
+        ~ChipLock()
+        {
+            if(_lock != nullptr)
+                xSemaphoreGive(_lock);
+        }
+    };
+}
 
 void VS1053Player::Setup()
 {
     pmLogging.LogLn("Creating vs1053 object");
-    _player = new Adafruit_VS1053_FilePlayer(MOSI, MISO, CLK, BREAKOUT_RESET, BREAKOUT_MP3_CS, BREAKOUT_XDCS, BREAKOUT_DREQ, BREAKOUT_SD_CS);
+
+    _lock = xSemaphoreCreateMutex();
+
+    _player = new Adafruit_VS1053_FilePlayer(Pins::VS1053_MOSI, Pins::VS1053_MISO, Pins::VS1053_CLK, Pins::VS1053_RESET,
+                                             Pins::VS1053_MP3_CS, Pins::VS1053_XDCS, Pins::VS1053_DREQ, Pins::VS1053_SD_CS);
     if (! _player->begin()) { // initialise the music player
         pmLogging.LogLn("Couldn't find VS1053, do you have the right pins defined?");
     }
     else
         _active = true;
-    
-    _player->setVolume(100, 100);
-    //_player->softReset();
-/*
-    if (!SD.begin(BREAKOUT_SD_CS)) {
-        pmLogging.LogLn("SD failed, or not present");
-    }
-    else
-        pmLogging.LogLn("SD OK!");
-*/
+
+    _player->setVolume(MutedVolume, MutedVolume);
 }
 
 void VS1053Player::Begin()
 {
     pmLogging.LogLn("starting vs1053");
+    _playing = true;
     SetVolume(_volume);
-    //_player->sineTest(0x44, 500);
 }
 
 void VS1053Player::End()
 {
     pmLogging.LogLn("stopping vs1053");
-    //_player->stopPlaying();
-    _player->setVolume(100, 100);
+    _playing = false;
+
+    if(_player == nullptr)
+        return;
+
+    ChipLock lock(_lock);
+    _player->setVolume(MutedVolume, MutedVolume);
 }
 
 void VS1053Player::DisplayInfo()
 {
+    if(_player == nullptr)
+        return;
+
+    ChipLock lock(_lock);
     pmLogging.LogLn("VS1053:");
     pmLogging.LogLn("Active = " + String(_active));
     pmLogging.LogLn("Mode = " + String(_player->sciRead(VS1053_REG_MODE)));
     pmLogging.LogLn("Stat = " + String(_player->sciRead(VS1053_REG_STATUS)));
     pmLogging.LogLn("ClkF = " + String(_player->sciRead(VS1053_REG_CLOCKF)));
     pmLogging.LogLn("Vol. = " + String(_player->sciRead(VS1053_REG_VOLUME)));
-    
 }
 
 void VS1053Player::SetVolume(uint8_t vol)
 {
     _volume = vol;
-    pmLogging.LogLn("set volume on vs1053 to " + String(vol));
+
+    // While stopped the chip stays muted; Begin() applies the volume
+    if(_player == nullptr || !_playing)
+        return;
+
+    ChipLock lock(_lock);
     _player->setVolume(vol, vol);
 }
 
-void VS1053Player::PlayData(uint8_t size)
+void VS1053Player::ChangeVolume(int steps)
 {
-    //Serial.println("playing data on vs1053");
-    _player->playData(Mp3buffer, size);
+    if(steps == 0)
+        return;
+
+    int vol = RadioLogic::ClampInt((int)_volume - steps, 0, QuietestVolume);
+
+    if(vol != _volume)
+        SetVolume((uint8_t)vol);
+}
+
+bool VS1053Player::PlayData(uint8_t *data, uint8_t size)
+{
+    if(_player == nullptr || size == 0)
+        return false;
+
+    ChipLock lock(_lock);
+
+    if(!_player->readyForData())
+        return false;
+
+    _player->playData(data, size);
+    return true;
 }
 
 bool VS1053Player::ReadyForData()
 {
+    if(_player == nullptr)
+        return false;
+
     return _player->readyForData();
 }
 
-void VS1053Player::ExecuteCommand(char ch)
+void VS1053Player::Beep()
 {
-    if (ch == '+') 
-    {
-        if(_volume >= 10)
-            SetVolume(_volume - 10);
-    } else if (ch == '-') 
-    {
-        if(_volume<= 90)
-            SetVolume(_volume + 10);
-    } else if (ch == 't') 
-    {
-        pmLogging.LogLn("Beep!");
-        _player->sineTest(0x44, 500);
-    }
+    if(_player == nullptr || !_active)
+        return;
+
+    pmLogging.LogLn("Beep!");
+
+    ChipLock lock(_lock);
+
+    // The sine test resets the chip, so the volume has to be restored afterwards
+    _player->sineTest(0x44, 500);
+    _player->reset();
+
+    uint8_t vol = _playing ? _volume : MutedVolume;
+    _player->setVolume(vol, vol);
 }
 
 VS1053Player MP3Player;

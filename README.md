@@ -52,15 +52,15 @@ ESP  |   Device                 |         Lolin S3 Pin
 22   |  I2C 1 SCL                 |     41
 23   |  VS1053 MOSI               |     18
 24   |                            |
-25   |  DAC Signal meter          |     X
-26   |  DAC Frequency meter       |     X
+25   |  Signal meter (PWM)        |     not connected
+26   |  Frequency meter (PWM)     |     not connected
 27   |  Speaker Relais            |     21
-28   |                            |
+28   |  Fan                       |     10
 29   |                            |
 30   |                            |
 31   |                            |
-32   |  I2C 2 SCL                 |     39
-33   |  I2C 2 SDA                 |     40
+32   |  I2C 2 SDA                 |     39
+33   |  I2C 2 SCL                 |     40
 34   |  Rotary encoder cw         |     45
 35   |  Rotary encoder ccw        |     48
 36   |                            |
@@ -69,3 +69,121 @@ ESP  |   Device                 |         Lolin S3 Pin
 39   |  Rotary encoder button     |     14
 40   |                            |
 
+All pin assignments and I2C addresses are defined in one place: `include/pins.h`.
+The two analog meters are driven by PWM (the ESP32-S3 has no DAC); set their pins
+there to enable them.
+
+# I2C devices
+
+Bus | Address | Device
+----|---------|-------
+1   | 0x11    | Si4735
+1   | 0x20    | Clock buttons (PCF8574)
+1   | 0x27    | Clock display (HD44780)
+1   | 0x40    | INA219
+1   | 0x68    | DS3231 RTC
+1   | 0x77    | BMP180
+2   | 0x21    | Preselect LEDs (PCF8574)
+2   | 0x22    | Tuner buttons (PCF8574)
+2   | 0x23    | Preselect buttons (PCF8574)
+2   | 0x24    | Channel relais (PCF8574)
+2   | 0x25    | Channel buttons (PCF8574)
+
+# Building
+
+The project is built with [PlatformIO](https://platformio.org/). Platform and all
+libraries are pinned to fixed versions in `platformio.ini`, so a build gives the
+same result every time. To update one, change its tag / commit hash there.
+
+    pio run -e lolins3                 # build
+    pio run -e lolins3 -t upload       # flash over USB
+    pio run -e lolins3_ota -t upload   # flash over WiFi
+
+## Passwords
+
+Without a password anyone in the network can flash the device and use its web
+interface. To set one, copy `include/secrets.example.h` to `include/secrets.h`
+(ignored by git) and define one of these there:
+
+- `ADMIN_PASSWORD` (needs pmCommonLib 1.1.0 or newer): device password for the
+  web interface including WebSerial, OTA and the WiFi setup access point. User
+  name `admin`. It can be changed later on the device's **Security** page.
+- `OTA_PASSWORD`: protects OTA only.
+
+For uploads over WiFi PlatformIO takes the password from the environment
+variable `RADIO_PASSWORD`, so it never ends up in git:
+
+    $env:RADIO_PASSWORD = '...'; pio run -e lolins3_ota -t upload
+
+## Web interface
+
+`http://<radio>/` shows the radio as a receiver front panel: display, tuning
+scale, meters and everything that is also sent to Home Assistant, plus keys for
+all functions. The page is `web/index.html`; it is linked into the firmware
+(`board_build.embed_txtfiles`) and loads nothing from the internet. Opened
+straight from disk it runs with demo data, which is handy while changing it.
+It talks to the firmware through `GET /api/state` and `POST /api/cmd`, see
+`include/webui.hpp`. The library's settings pages stay at `/config/`.
+
+## Rescue mode
+
+Hold clock button 8 while switching the radio on: only WiFi and OTA are started,
+so a broken firmware can be replaced over the air.
+
+## Tests
+
+The hardware independent logic (button debouncing, frequency wrap-around, ICY
+metadata parser, text conversion for the displays) lives in `lib/RadioLogic` and
+is tested on the PC:
+
+    pio test -e native
+
+This needs a C++ compiler (g++) on the PC.
+
+# Software structure
+
+Three tasks share the work:
+
+Task    | Core | Does
+--------|------|-----
+Main loop | 1  | Buttons, displays, tuner, sensors - everything on the I2C buses
+Network | 0    | WiFi, MQTT, OTA, web server, station list download, NTP
+Audio   | 0    | Reads the internet radio stream and feeds the VS1053
+
+An object is used by one task only. To have another task do something, a function
+is posted to its queue (`UiQueue`, `NetQueue`, see `include/taskqueue.hpp`).
+
+The audio sources (tuner, internet radio, aux input) implement the `Player`
+interface in `include/player.hpp`; the `Radio` class only talks to the active one.
+
+# Commands
+
+Commands can be typed into the serial console or the web console. The front panel
+buttons trigger the same commands. They are defined in `include/commands.hpp`.
+
+Key | Command
+----|--------
+a b c d e f | Input LW, MW, SW1, SW2, SW3, FM
+g   | Input AUX
+h   | Input internet radio
+1-8 | Preset
+u / z | Tuner: scan up / down. Internet radio: next / previous station of the search
+t   | Tuner: stop scan. Internet radio: station search on / off
+o / i | Tuner: small step up / down. Internet radio: next / previous category
+I / O | Tuner: big step up / down. Internet radio: next / previous country
++ / - | Volume
+B   | Test tone (internet radio)
+s   | Speaker on / off
+p / P | More / less power saving
+x / X | Fan on / off
+n   | Set the clock from the internet (also happens after start and once a day)
+j / J | Sensor info / device info
+w   | WiFi info
+v / V | WiFi connect / disconnect
+L   | Loop time
+D   | Scan both I2C buses
+q   | Restart
+
+The rotary encoder tunes the frequency in tuner mode and sets the volume in
+internet radio mode. With the "save preset" switch on, a newly tuned frequency or
+station is stored to the selected preset.

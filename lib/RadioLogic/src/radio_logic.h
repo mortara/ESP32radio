@@ -1,0 +1,430 @@
+// Hardware independent logic of the radio.
+//
+// Everything in here is plain C++ without any Arduino dependency, so it can be
+// unit tested on the host:  pio test -e native
+
+#ifndef RADIO_LOGIC_H
+#define RADIO_LOGIC_H
+
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+namespace RadioLogic
+{
+
+// Wraps an index into [0, count). Works for negative values, so "previous"
+// from the first entry lands on the last one.
+inline int WrapIndex(int index, int count)
+{
+    if (count <= 0)
+        return 0;
+
+    return ((index % count) + count) % count;
+}
+
+inline int ClampInt(int value, int low, int high)
+{
+    if (value < low)
+        return low;
+    if (value > high)
+        return high;
+    return value;
+}
+
+// Wraps a frequency into a band. Leaving the band on one side continues on
+// the other side.
+inline uint16_t WrapFrequency(int32_t freq, uint16_t minimum, uint16_t maximum)
+{
+    if (maximum <= minimum)
+        return minimum;
+
+    int32_t width = (int32_t)maximum - (int32_t)minimum;
+
+    while (freq < minimum)
+        freq += width;
+
+    while (freq > maximum)
+        freq -= width;
+
+    return (uint16_t)freq;
+}
+
+// Marquee step interval: longer texts scroll faster, but never faster than
+// minimumMs.
+inline uint32_t MarqueeInterval(uint32_t baseMs, size_t textLength, uint32_t minimumMs = 50)
+{
+    uint32_t reduction = (uint32_t)textLength * 10U;
+
+    if (baseMs <= minimumMs || reduction >= baseMs - minimumMs)
+        return minimumMs;
+
+    return baseMs - reduction;
+}
+
+// Maps value from [minimum, maximum] to [0, maxDuty], clamped at both ends.
+inline uint32_t ScaleToDuty(int32_t value, int32_t minimum, int32_t maximum, uint32_t maxDuty)
+{
+    if (maximum <= minimum || value <= minimum)
+        return 0;
+
+    if (value >= maximum)
+        return maxDuty;
+
+    return (uint32_t)(((int64_t)(value - minimum) * (int64_t)maxDuty) / (int64_t)(maximum - minimum));
+}
+
+// Debouncing and edge detection for up to 8 buttons read as one bit mask.
+//
+// Update() is fed the raw state (bit set = button down) and returns the bits
+// that "fire" right now: once when a button goes down and, for buttons in the
+// repeat mask, again and again while it is held.
+class ButtonBank
+{
+public:
+    explicit ButtonBank(uint32_t debounceMs = 40, uint8_t repeatMask = 0, uint32_t repeatDelayMs = 600,
+                        uint32_t repeatMs = 200, uint32_t longPressMs = 1500)
+        : _debounceMs(debounceMs), _repeatDelayMs(repeatDelayMs), _repeatMs(repeatMs), _longPressMs(longPressMs),
+          _repeatMask(repeatMask)
+    {
+        memset(_pressedAt, 0, sizeof(_pressedAt));
+        memset(_nextRepeat, 0, sizeof(_nextRepeat));
+    }
+
+    uint8_t Update(uint8_t raw, uint32_t now)
+    {
+        uint8_t fired = 0;
+
+        if (raw != _candidate)
+        {
+            _candidate = raw;
+            _candidateSince = now;
+        }
+
+        if (_candidate != _stable && (uint32_t)(now - _candidateSince) >= _debounceMs)
+        {
+            uint8_t pressed = _candidate & (uint8_t)~_stable;
+            uint8_t released = _stable & (uint8_t)~_candidate;
+            _stable = _candidate;
+
+            for (uint8_t i = 0; i < 8; i++)
+            {
+                if (pressed & (1 << i))
+                {
+                    _pressedAt[i] = now;
+                    _nextRepeat[i] = now + _repeatDelayMs;
+                }
+            }
+
+            _longFired &= (uint8_t)~(pressed | released);
+            fired |= pressed;
+        }
+
+        for (uint8_t i = 0; i < 8; i++)
+        {
+            uint8_t bit = (uint8_t)(1 << i);
+            if (!(_stable & bit))
+                continue;
+
+            if ((_repeatMask & bit) && (int32_t)(now - _nextRepeat[i]) >= 0)
+            {
+                fired |= bit;
+                _nextRepeat[i] = now + _repeatMs;
+            }
+
+            if (!(_longFired & bit) && (uint32_t)(now - _pressedAt[i]) >= _longPressMs)
+            {
+                _longFired |= bit;
+                _longPending |= bit;
+            }
+        }
+
+        return fired;
+    }
+
+    // Debounced state: bit set = button is held down.
+    uint8_t Held() const { return _stable; }
+
+    // Buttons that have been held longer than longPressMs since the last call.
+    // Each press is reported once.
+    uint8_t TakeLongPressed()
+    {
+        uint8_t result = _longPending;
+        _longPending = 0;
+        return result;
+    }
+
+private:
+    uint32_t _debounceMs;
+    uint32_t _repeatDelayMs;
+    uint32_t _repeatMs;
+    uint32_t _longPressMs;
+    uint8_t _repeatMask;
+
+    uint8_t _candidate = 0;
+    uint32_t _candidateSince = 0;
+    uint8_t _stable = 0;
+    uint8_t _longFired = 0;
+    uint8_t _longPending = 0;
+    uint32_t _pressedAt[8];
+    uint32_t _nextRepeat[8];
+};
+
+// Index (0..7) of the lowest set bit, -1 if no bit is set.
+inline int LowestBit(uint8_t mask)
+{
+    for (int i = 0; i < 8; i++)
+    {
+        if (mask & (1 << i))
+            return i;
+    }
+    return -1;
+}
+
+// Extracts the value of StreamTitle='...'; from an ICY metadata block.
+// Returns false if the block has no title.
+inline bool ParseStreamTitle(const char *meta, char *out, size_t outSize)
+{
+    if (meta == NULL || out == NULL || outSize == 0)
+        return false;
+
+    out[0] = '\0';
+
+    const char *key = "StreamTitle='";
+    const char *start = strstr(meta, key);
+    if (start == NULL)
+        return false;
+
+    start += strlen(key);
+
+    // The title itself may contain apostrophes, the value ends with ';
+    const char *end = strstr(start, "';");
+    if (end == NULL)
+        end = strrchr(start, '\'');
+    if (end == NULL)
+        end = start + strlen(start);
+
+    size_t len = (size_t)(end - start);
+    if (len >= outSize)
+        len = outSize - 1;
+
+    memcpy(out, start, len);
+    out[len] = '\0';
+    return true;
+}
+
+// Splits a SHOUTcast/Icecast stream with interleaved metadata ("icy-metaint")
+// into audio data and the current stream title.
+class IcyParser
+{
+public:
+    static const size_t MetaBufferSize = 512;
+    static const size_t TitleSize = 128;
+
+    IcyParser() { Reset(0); }
+
+    // metaInt: number of audio bytes between two metadata blocks,
+    // 0 or negative if the stream carries no metadata.
+    void Reset(int metaInt)
+    {
+        _metaInt = metaInt > 0 ? (uint32_t)metaInt : 0;
+        _audioLeft = _metaInt;
+        _metaLeft = 0;
+        _metaPos = 0;
+        _state = StateAudio;
+        _title[0] = '\0';
+        _titleChanged = false;
+    }
+
+    // Consumes n input bytes and writes the contained audio bytes to out.
+    // out needs room for n bytes and may be the same buffer as in.
+    // Returns the number of audio bytes written.
+    size_t Feed(const uint8_t *in, size_t n, uint8_t *out)
+    {
+        if (_metaInt == 0)
+        {
+            if (out != in)
+                memmove(out, in, n);
+            return n;
+        }
+
+        size_t written = 0;
+
+        for (size_t i = 0; i < n; i++)
+        {
+            uint8_t b = in[i];
+
+            switch (_state)
+            {
+            case StateAudio:
+                out[written++] = b;
+                if (--_audioLeft == 0)
+                    _state = StateLength;
+                break;
+
+            case StateLength:
+                _metaLeft = (uint32_t)b * 16U;
+                _metaPos = 0;
+                if (_metaLeft == 0)
+                {
+                    _audioLeft = _metaInt;
+                    _state = StateAudio;
+                }
+                else
+                {
+                    _state = StateMeta;
+                }
+                break;
+
+            case StateMeta:
+                if (_metaPos < MetaBufferSize - 1)
+                    _meta[_metaPos++] = (char)b;
+
+                if (--_metaLeft == 0)
+                {
+                    _meta[_metaPos] = '\0';
+                    finishMetaBlock();
+                    _audioLeft = _metaInt;
+                    _state = StateAudio;
+                }
+                break;
+            }
+        }
+
+        return written;
+    }
+
+    const char *Title() const { return _title; }
+
+    // True once after the title changed.
+    bool TakeTitleChanged()
+    {
+        bool changed = _titleChanged;
+        _titleChanged = false;
+        return changed;
+    }
+
+private:
+    enum State
+    {
+        StateAudio,
+        StateLength,
+        StateMeta
+    };
+
+    void finishMetaBlock()
+    {
+        char title[TitleSize];
+        if (!ParseStreamTitle(_meta, title, sizeof(title)))
+            return;
+
+        if (strcmp(title, _title) != 0)
+        {
+            memcpy(_title, title, sizeof(_title));
+            _titleChanged = true;
+        }
+    }
+
+    uint32_t _metaInt;
+    uint32_t _audioLeft;
+    uint32_t _metaLeft;
+    size_t _metaPos;
+    State _state;
+    char _meta[MetaBufferSize];
+    char _title[TitleSize];
+    bool _titleChanged;
+};
+
+// Converts UTF-8 text to plain ASCII for the character displays, which cannot
+// show UTF-8. German umlauts are written out (ae, oe, ue, ss), other Latin-1
+// letters lose their accent, everything else becomes '?'.
+// Returns the length of the result.
+inline size_t ToDisplayAscii(const char *utf8, char *out, size_t outSize)
+{
+    if (out == NULL || outSize == 0)
+        return 0;
+
+    static const char latin1[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";
+
+    size_t pos = 0;
+
+    if (utf8 != NULL)
+    {
+        const unsigned char *p = (const unsigned char *)utf8;
+
+        while (*p != 0 && pos + 1 < outSize)
+        {
+            unsigned char c = *p++;
+
+            if (c < 0x80)
+            {
+                out[pos++] = (c < 0x20) ? ' ' : (char)c;
+                continue;
+            }
+
+            // Number of continuation bytes of this UTF-8 sequence
+            int extra = 0;
+            if ((c & 0xE0) == 0xC0)
+                extra = 1;
+            else if ((c & 0xF0) == 0xE0)
+                extra = 2;
+            else if ((c & 0xF8) == 0xF0)
+                extra = 3;
+            else
+                continue; // stray continuation byte
+
+            uint32_t codepoint = c & (0x3F >> extra);
+            bool valid = true;
+            for (int i = 0; i < extra; i++)
+            {
+                if ((*p & 0xC0) != 0x80)
+                {
+                    valid = false;
+                    break;
+                }
+                codepoint = (codepoint << 6) | (*p++ & 0x3F);
+            }
+
+            if (!valid)
+                continue;
+
+            const char *replacement = NULL;
+            char single[2] = {'?', '\0'};
+
+            switch (codepoint)
+            {
+            case 0xC4: replacement = "Ae"; break;
+            case 0xD6: replacement = "Oe"; break;
+            case 0xDC: replacement = "Ue"; break;
+            case 0xE4: replacement = "ae"; break;
+            case 0xF6: replacement = "oe"; break;
+            case 0xFC: replacement = "ue"; break;
+            case 0xDF: replacement = "ss"; break;
+            case 0x2018:
+            case 0x2019: replacement = "'"; break;
+            case 0x201C:
+            case 0x201D:
+            case 0x201E: replacement = "\""; break;
+            case 0x2013:
+            case 0x2014: replacement = "-"; break;
+            default:
+                if (codepoint >= 0xC0 && codepoint <= 0xFF)
+                    single[0] = latin1[codepoint - 0xC0];
+                else if (codepoint == 0xA0)
+                    single[0] = ' ';
+                replacement = single;
+                break;
+            }
+
+            while (*replacement != '\0' && pos + 1 < outSize)
+                out[pos++] = *replacement++;
+        }
+    }
+
+    out[pos] = '\0';
+    return pos;
+}
+
+} // namespace RadioLogic
+
+#endif

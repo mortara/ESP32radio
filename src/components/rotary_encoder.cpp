@@ -22,6 +22,9 @@ int64_t RotaryEncoderClass::GetCounter()
 
 void RotaryEncoderClass::Loop()
 {
+    if(!running)
+        return;
+
     //counter = encoder.getCount();
 
     unsigned long now = millis();

@@ -7,8 +7,7 @@
 class PreselectLeds : i2cdevice
 {
     private:
-        PCF8574 *_pcf8754;
-        bool _active = false;
+        PCF8574 *_pcf8754 = nullptr;
         
     public:
         PreselectLeds(TwoWire *twowire, uint8_t adr);

@@ -7,11 +7,10 @@
 class ChannelButtons : i2cdevice
 {
     private:
-        PCF8574 *_pcf8754;
+        PCF8574 *_pcf8754 = nullptr;
 
         unsigned long _lastRead = 0;
         int currentchannel = 0;
-        bool _active = false;
     public:
         ChannelButtons(TwoWire* twowire, uint8_t adr);
         int Loop();

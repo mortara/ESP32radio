@@ -21,10 +21,7 @@ void TemperatureSensorClass::Begin(uint8_t adr)
 
 bool TemperatureSensorClass::mqttSetup()
 {
-    if(setupmqtt)
-        return false;
 
-    pmLogging.LogLn("Setting up MQTT client");
 
     if(!pmCommonLib.MQTTConnector.SetupSensor("Temperature", "BMP180", "temperature", "°C", "mdi:temperature-celsius"))
     {
@@ -34,8 +31,6 @@ bool TemperatureSensorClass::mqttSetup()
 
     pmCommonLib.MQTTConnector.SetupSensor("Pressure", "BMP180", "pressure", "Pa", "mdi:air-filter");
     pmCommonLib.MQTTConnector.SetupSensor("Altitude", "BMP180", "", "m", "");
-    setupmqtt = true;
-
     pmLogging.LogLn("Temperature Sensor mqtt setup done!");
     return true;
 }
@@ -64,26 +59,26 @@ void TemperatureSensorClass::Loop() {
         return;
 
     unsigned long now = millis();
-    if(now - _lastRead < 15000UL)
+    if(!_firstRead && now - _lastRead < 15000UL)
         return;
 
+    _firstRead = false;
     _lastRead = now;
 
-    if(pmCommonLib.MQTTConnector.isActive() && !setupmqtt)
-        mqttSetup();
+    _mqtt.Ensure(mqttSetup);
 
     _temperature = _bmp.readTemperature();
     _pressure = _bmp.readPressure();
     _altitude = _bmp.readAltitude();
     
-    if(setupmqtt)
+    if(_mqtt.Ready())
     {
         JsonDocument payload;
         payload["Temperature"] = String(_temperature);
         payload["Pressure"] = String(_pressure);
         payload["Altitude"] = String(_altitude);
         
-        pmCommonLib.MQTTConnector.PublishMessage(payload, "BMP180");
+        Mqtt::Publish(payload, "BMP180");
 
     }
 }

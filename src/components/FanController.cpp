@@ -1,6 +1,6 @@
 #include "FanController.hpp"
 
-void FanController::Begin(uint8_t pin)
+void FanController::Begin(int pin)
 {
     pwmpin = pin;
     pinMode(pin, OUTPUT);
@@ -10,7 +10,7 @@ void FanController::Begin(uint8_t pin)
 
 void FanController::StartFan()
 {
-    if(pwmpin == 0)
+    if(pwmpin < 0 || FanState)
         return;
 
     pmLogging.LogLn("Start fan ...");
@@ -20,7 +20,7 @@ void FanController::StartFan()
 
 void FanController::StopFan()
 {
-    if(pwmpin == 0)
+    if(pwmpin < 0 || !FanState)
         return;
 
     pmLogging.LogLn("Stop fan ...");

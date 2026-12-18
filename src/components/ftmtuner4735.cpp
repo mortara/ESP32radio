@@ -1,55 +1,42 @@
 #include "fmtuner4735.hpp"
-#include "MQTT/mqtt.hpp"
 #include "rotary_encoder.hpp"
 #include "tunerbuttons.hpp"
+#include <radio_logic.h>
 
 FMTuner4735::FMTuner4735()
 {
     pmLogging.LogLn("Start Si4735 ...");
-    
-    pinMode(SI7435_RESET_PIN, OUTPUT);
-    digitalWrite(SI7435_RESET_PIN, HIGH);
-    //Wire.begin(ESP32_I2C_SDA, ESP32_I2C_SCL, 10000);
 
-    
+    pinMode(Pins::SI4735_RESET, OUTPUT);
+    digitalWrite(Pins::SI4735_RESET, HIGH);
+
     _radio = new SI4735();
-    uint8_t adr = _radio->getDeviceI2CAddress(SI7435_RESET_PIN);
+    uint8_t adr = _radio->getDeviceI2CAddress(Pins::SI4735_RESET);
     if(adr == 0)
     {
-        pmLogging.LogLn("Device address: " + String(adr));
         pmLogging.LogLn("Si4735 not found!" );
         return;
     }
-    
-    //_radio->setMaxDelaySetFrequency(50);
+
     _radio->setTuneFrequencyAntennaCapacitor(0);
-    _radio->setup(SI7435_RESET_PIN,0,FM_FUNCTION, SI473X_ANALOG_AUDIO, XOSCEN_CRYSTAL, 0);
-
-    _radio->setFmSoftMuteMaxAttenuation(0);
-    _radio->setAmSoftMuteMaxAttenuation(0);
-
-    _radio->setFmStereoOn();
-    _radio->setFMDeEmphasis(2);
-    _radio->RdsInit();
+    _radio->setup(Pins::SI4735_RESET,0,FM_FUNCTION, SI473X_ANALOG_AUDIO, XOSCEN_CRYSTAL, 0);
 
     _lastRotaryCount = RotaryEncoder.GetCounter();
     _active = true;
-    _lastRotaryRead = frequencychangetimeout = _lastRDSUpdate = _lastSignalUpdate = millis();
+    _lastRotaryRead = _lastRDSUpdate = _lastSignalUpdate = clockdisplaypagetimer = millis();
 }
 
-void FMTuner4735::setupMQTT()
+// Runs in the network task
+bool FMTuner4735::setupMQTT()
 {
-    if(mqttsetup)
-        return;
-
     pmLogging.LogLn("Setting up si4735 MQTT client");
 
     if(!pmCommonLib.MQTTConnector.SetupSensor("Frequency", "SI4735", "frequency", "Hz", "mdi:sine-wave"))
     {
-        pmLogging.LogLn("Unable to setup si4735 MQTT client");            
-        return;
+        pmLogging.LogLn("Unable to setup si4735 MQTT client");
+        return false;
     }
-    
+
     pmCommonLib.MQTTConnector.SetupSensor("Band", "SI4735", "", "", "mdi:radio");
     pmCommonLib.MQTTConnector.SetupSensor("BandLowerLimit", "SI4735", "frequency", "Hz", "mdi:sine-wave");
     pmCommonLib.MQTTConnector.SetupSensor("BandHighLimit", "SI4735", "frequency", "Hz", "mdi:sine-wave");
@@ -63,17 +50,20 @@ void FMTuner4735::setupMQTT()
 
     pmLogging.LogLn("si4735 mqtt setup done!");
 
-    mqttsetup = true;
+    return true;
 }
 
 void FMTuner4735::sendMQTTState()
 {
-    Band b = _bands[_currentBand];
+    if(!bandValid())
+        return;
+
+    const Band &b = _bands[_currentBand];
 
     JsonDocument payload;
-    payload["Frequency"] = _radio->getCurrentFrequency();
-    payload["RSSI"] = _radio->getCurrentRSSI();
-    payload["SNR"] = _radio->getCurrentSNR();
+    payload["Frequency"] = currentFrequency;
+    payload["RSSI"] = _rssi;
+    payload["SNR"] = _snr;
     payload["Band"] = b.bandName;
     payload["BandLowerLimit"] = b.minimumFreq;
     payload["BandHighLimit"] = b.maximumFreq;
@@ -88,25 +78,38 @@ void FMTuner4735::sendMQTTState()
 
     payload["BandData"] = String(str);
 
-    pmCommonLib.MQTTConnector.PublishMessage(payload, "SI4735");
-
-    _lastMQTTUpdate = millis();
+    Mqtt::Publish(payload, "SI4735");
 }
 
-uint8_t FMTuner4735::Start(uint8_t band)
+void FMTuner4735::SelectBand(uint8_t band)
 {
-    if(!_active || _radio == NULL)
+    if(band >= BandCount)
+    {
+        pmLogging.LogLn("Invalid band " + String(band));
+        return;
+    }
+
+    _requestedBand = band;
+
+    if(_running && band != _currentBand)
+        applyBand(band);
+}
+
+uint8_t FMTuner4735::Start()
+{
+    if(!_active)
         return 0;
 
     pmLogging.LogLn("FMTuner start ...");
 
-    _radio->radioPowerUp();
     SignalIndicator.SetRange(0, 127);
-    
-    SwitchBand(band);
+
+    // Stop() powers the chip down, which loses all settings: apply the band again
+    _running = true;
+    applyBand(_requestedBand);
     _radio->setVolume(_volume);
-    
-    SwitchPreset(_current_station_preset);
+
+    _lastRotaryCount = RotaryEncoder.GetCounter();
 
     DisplayInfo();
 
@@ -115,44 +118,45 @@ uint8_t FMTuner4735::Start(uint8_t band)
 
 void FMTuner4735::Stop()
 {
+    if(!_active || !_running)
+        return;
+
     pmLogging.LogLn("FMTuner stop ...");
+
+    _seekmode = Seek::Off;
+    SavePresets();
+
     _radio->powerDown();
+    _running = false;
 }
 
-void FMTuner4735::SwitchBand(uint8_t bandIdx)
+// Configures the chip for a band and tunes to the last used preset of it
+void FMTuner4735::applyBand(uint8_t bandIdx)
 {
-    if(!_active)
+    if(!_active || bandIdx >= BandCount)
         return;
-        
-    _seekmode = '0';
+
+    _seekmode = Seek::Off;
     pmLogging.LogLn("Switch to band " + String(bandIdx));
-    if(bandIdx == _currentBand)
-    {
-        pmLogging.LogLn("Band already active!");
-        return;
-    }
 
-    Band b = _bands[bandIdx];
-
-    if(_currentBand != -1)
-    {
+    // Keep the presets of the band we are leaving
+    if(bandValid() && _currentBand != bandIdx)
         SavePresets();
-    }
+
+    const Band &b = _bands[bandIdx];
 
     if (b.bandType == FM_BAND_TYPE)
     {
         pmLogging.LogLn("... FM Mode band " + String(b.bandName));
-        currentMode = FM;
-        
+
         _radio->setFM(b.minimumFreq, b.maximumFreq, b.currentFreq, tabFmStep[b.currentStepIdx]);
-        
+
+        _radio->setFmSoftMuteMaxAttenuation(0);
+        _radio->setFmStereoOn();
+        _radio->setFMDeEmphasis(2);
+        _radio->RdsInit();
         _radio->setRdsConfig(1, 0,0,0,0);
         _radio->setFifoCount(1);
-        
-        
-        /*char str[200];
-        sprintf(str,"Pos %2.2d | Min %2.2d | Max %2.2d | Step %2.2d | Bw %2.2d |disableAgc %2.2d  | agcIdx %2.2d | agcNdx %2.2d | avcIdx %2.2d", bandIdx, b.minimumFreq, b.maximumFreq, tabFmStep[b.currentStepIdx], bandwidthFM[b.bandwidthIdx].idx, b.disableAgc, b.agcIdx, b.agcNdx, b.avcIdx );
-        Serial.println(str);*/
 
         _smallstep = tabFmStep[0];
         _step = tabFmStep[1];
@@ -161,22 +165,15 @@ void FMTuner4735::SwitchBand(uint8_t bandIdx)
     {
         pmLogging.LogLn("... AM Mode band " + String(b.bandName));
 
-        // char str[100];
-        // sprintf(str,"Pos %2.2d | disableAgc %2.2d  | agcIdx %2.2d | agcNdx %2.2d | avcIdx %2.2d", bandIdx, disableAgc, agcIdx, agcNdx, avcIdx );
-        // Serial.println(str);
-
-        
         // set the tuning capacitor for SW or MW/LW
         _radio->setTuneFrequencyAntennaCapacitor((b.bandType == MW_BAND_TYPE || b.bandType == LW_BAND_TYPE) ? 0 : 1);
 
-        currentMode = AM;
         _radio->setAM(b.minimumFreq, b.maximumFreq, b.currentFreq, tabAmStep[b.currentStepIdx]);
 
         _radio->setBandwidth(bandwidthAM[b.bandwidthIdx].idx, 1);
         _radio->setAmSoftMuteMaxAttenuation(b.softMuteMaxAttenuation); // Soft Mute for AM or SSB
         _radio->setAutomaticGainControl(b.disableAgc, b.agcNdx);
 
-        
         _radio->setSeekAmLimits(b.minimumFreq, b.maximumFreq); // Consider the range all defined current band
         _radio->setSeekAmSpacing(5); // Max 10kHz for spacing
         _radio->setAvcAmMaxGain(b.avcIdx);
@@ -184,10 +181,8 @@ void FMTuner4735::SwitchBand(uint8_t bandIdx)
         _smallstep = tabAmStep[0];
         _step = tabAmStep[1];
     }
-    delay(50);
 
-    currentStepIdx = b.currentStepIdx;
-    _currentBand = bandIdx;
+    _currentBand = (int8_t)bandIdx;
 
     FrequencyIndicator.SetRange(b.minimumFreq, b.maximumFreq);
 
@@ -195,40 +190,121 @@ void FMTuner4735::SwitchBand(uint8_t bandIdx)
 
     SwitchPreset(_current_station_preset);
 
+    // Tuning to the preset is not a manual frequency change
+    previousFrequency = currentFrequency;
+
     sendMQTTState();
 }
 
-uint16_t FMTuner4735::GetBandMin()
+uint16_t FMTuner4735::setFrequency(int32_t freq)
 {
-    return _bands[_currentBand].minimumFreq;
-}
-
-uint16_t FMTuner4735::GetBandMax()
-{
-    return _bands[_currentBand].maximumFreq;
-}
-
-uint16_t FMTuner4735::setFrequency(u_int16_t freq)
-{
-    if(!_active)
+    if(!_active || !bandValid())
         return currentFrequency;
 
-    pmLogging.Log("Set frequency to " + String(freq) + " ... ");    
+    const Band &b = _bands[_currentBand];
 
-    Band b = _bands[_currentBand];
-    uint16_t fwidth = b.maximumFreq - b.minimumFreq;
+    uint16_t wrapped = RadioLogic::WrapFrequency(freq, b.minimumFreq, b.maximumFreq);
 
-    while(freq < b.minimumFreq)
-        freq += fwidth;
-
-    while(freq > b.maximumFreq)
-        freq -= fwidth;
-
-    _radio->setFrequency(freq);
-    currentFrequency = _radio->getCurrentFrequency();
+    _radio->setFrequency(wrapped);
+    currentFrequency = wrapped;
     FrequencyIndicator.SetValue(currentFrequency);
+    _frequencyChangedAt = millis();
 
     return currentFrequency;
+}
+
+void FMTuner4735::TuneTo(uint16_t frequency)
+{
+    if(!_active || !_running || !bandValid())
+        return;
+
+    const Band &b = _bands[_currentBand];
+    if(frequency < b.minimumFreq || frequency > b.maximumFreq)
+        return;
+
+    _seekmode = Seek::Off;
+    setFrequency(frequency);
+}
+
+void FMTuner4735::WebState(JsonObject out)
+{
+    out["type"] = "tuner";
+    out["ok"] = _active;
+
+    if(!bandValid())
+        return;
+
+    const Band &b = _bands[_currentBand];
+
+    out["band"] = b.bandName;
+    out["fm"] = b.bandType == FM_BAND_TYPE;
+    out["frequency"] = currentFrequency;
+    out["min"] = b.minimumFreq;
+    out["max"] = b.maximumFreq;
+    out["rssi"] = _rssi;
+    out["snr"] = _snr;
+    out["rds"] = RDSMessage;
+    out["station"] = RDSStationName;
+    out["seek"] = _seekmode == Seek::Off ? 0 : (_seekmode == Seek::Up ? 1 : -1);
+    out["volume"] = _volume;
+    out["volumeMax"] = 63;
+    out["preset"] = _current_station_preset;
+
+    JsonArray presets = out["presets"].to<JsonArray>();
+    for(uint8_t i = 0; i < Config::PRESET_COUNT; i++)
+        presets.add(_station_presets[i]);
+}
+
+void FMTuner4735::step(int32_t delta)
+{
+    _seekmode = Seek::Off;
+    setFrequency((int32_t)currentFrequency + delta);
+}
+
+void FMTuner4735::startSeek(Seek direction)
+{
+    pmLogging.LogLn(direction == Seek::Up ? "Start seek up" : "Start seek down");
+
+    _seekmode = direction;
+    _seekHolding = false;
+    _seekStepTimer = millis();
+
+    setFrequency((int32_t)currentFrequency + (direction == Seek::Up ? _smallstep : -(int32_t)_smallstep));
+}
+
+// Seek works as a scan: step through the band until a station is strong
+// enough, stay there for a while, then go on. "Stop seek" keeps the station.
+void FMTuner4735::seekLoop(unsigned long now)
+{
+    if(_seekmode == Seek::Off || now - _seekStepTimer < SeekStepMs)
+        return;
+
+    _seekStepTimer = now;
+
+    readSignal();
+
+    if(_rssi >= SeekRssiThreshold)
+    {
+        if(!_seekHolding)
+        {
+            _seekHolding = true;
+            _seekHoldSince = now;
+            pmLogging.LogLn("Seek: station at " + String(currentFrequency) + " RSSI: " + String(_rssi) + " SNR: " + String(_snr));
+        }
+
+        if(now - _seekHoldSince < SeekHoldMs)
+            return;
+    }
+
+    _seekHolding = false;
+    setFrequency((int32_t)currentFrequency + (_seekmode == Seek::Up ? _smallstep : -(int32_t)_smallstep));
+}
+
+void FMTuner4735::readSignal()
+{
+    _radio->getCurrentReceivedSignalQuality();
+    _rssi = _radio->getCurrentRSSI();
+    _snr = _radio->getCurrentSNR();
 }
 
 void FMTuner4735::DisplayInfo()
@@ -240,68 +316,48 @@ void FMTuner4735::DisplayInfo()
         pmLogging.LogLn(" -- inactive --");
         return;
     }
-    
-    pmLogging.Log("You are tuned on ");
-    if (_radio->isCurrentTuneFM())
+
+    if(!_running || !bandValid())
     {
-        pmLogging.Log(String(currentFrequency / 100.0, 2));
-        pmLogging.Log("MHz ");
-        pmLogging.Log((_radio->getCurrentPilot()) ? "STEREO" : "MONO");
+        pmLogging.LogLn(" -- not running --");
+        return;
+    }
+
+    const Band &b = _bands[_currentBand];
+
+    String line = "You are tuned on ";
+    if (b.bandType == FM_BAND_TYPE)
+    {
+        line += String(currentFrequency / 100.0, 2) + "MHz ";
+        line += _radio->getCurrentPilot() ? "STEREO" : "MONO";
     }
     else
     {
-        pmLogging.Log(String(currentFrequency));
-        pmLogging.Log("kHz");
+        line += String(currentFrequency) + "kHz";
     }
-    pmLogging.Log(" [SNR:");
-    pmLogging.Log(String(_radio->getCurrentSNR()));
-    pmLogging.Log("dB");
-
-    pmLogging.Log(" Signal:");
-    pmLogging.Log(String(_radio->getCurrentRSSI()));
-    pmLogging.LogLn("dBuV]");
-
-    uint8_t offset = _radio->getCurrentSignedFrequencyOffset();
-    pmLogging.LogLn(" SignedFrequencyOffset: " + String(offset) + " kHz");
+    line += " [SNR:" + String(_snr) + "dB Signal:" + String(_rssi) + "dBuV]";
+    pmLogging.LogLn(line);
 
     pmLogging.LogLn("Volume: " + String(_volume));
-    
+
     if(TunerButtons.SavePresetButtonPressed)
         pmLogging.LogLn("Preset save mode is: on");
     else
         pmLogging.LogLn("Preset save mode is: off");
 
-    if(rdsMsg != NULL && rdsMsg[0] != '\0')
-        pmLogging.LogLn("RDS Msg: " + String(rdsMsg));
+    if(RDSMessage.length() > 0)
+        pmLogging.LogLn("RDS Msg: " + RDSMessage);
 
-    if(stationName != NULL && stationName[0] != '\0')    
-        pmLogging.LogLn("RDS Station: " + String(stationName));
+    if(RDSStationName.length() > 0)
+        pmLogging.LogLn("RDS Station: " + RDSStationName);
 
-    if(rdsTime != NULL && rdsTime[0] != '\0')
-        pmLogging.LogLn("RDS Time" + String(rdsTime));
+    if(RDSTime.length() > 0)
+        pmLogging.LogLn("RDS Time: " + RDSTime);
 
-    pmLogging.LogLn("Presets for band " + String(_currentBand));
-    
-    Band b = _bands[_currentBand];
-    Preferences _prefs;
-    String prefname = "radio_tuner_" + String(b.bandName);
-    if(!_prefs.begin(prefname.c_str(), false)) 
-    {
-        pmLogging.LogLn("unable to open preferences");
-    }
-    else
-    {
-        pmLogging.LogLn("Preset 0: " + String(_prefs.getUShort("PRESET_0")));
-        pmLogging.LogLn("Preset 1: " + String(_prefs.getUShort("PRESET_1")));
-        pmLogging.LogLn("Preset 2: " + String(_prefs.getUShort("PRESET_2")));
-        pmLogging.LogLn("Preset 3: " + String(_prefs.getUShort("PRESET_3")));
-        pmLogging.LogLn("Preset 4: " + String(_prefs.getUShort("PRESET_4")));
-        pmLogging.LogLn("Preset 5: " + String(_prefs.getUShort("PRESET_5")));
-        pmLogging.LogLn("Preset 6: " + String(_prefs.getUShort("PRESET_6")));
-        pmLogging.LogLn("Preset 7: " + String(_prefs.getUShort("PRESET_7")));
-    }
+    pmLogging.LogLn("Presets for band " + String(b.bandName));
 
-    _prefs.end();
+    for(uint8_t i = 0; i < Config::PRESET_COUNT; i++)
+        pmLogging.LogLn("Preset " + String(i) + ": " + String(_station_presets[i]));
 }
 
 String FMTuner4735::GetFreqDisplayText()
@@ -309,21 +365,20 @@ String FMTuner4735::GetFreqDisplayText()
     if(!_active)
         return "No tuner!";
 
-    if (_radio->isCurrentTuneFM())
+    if(bandValid() && _bands[_currentBand].bandType == FM_BAND_TYPE)
         return String((double)currentFrequency / 100.0, 2);
-
 
     return String(currentFrequency);
 }
 
 String FMTuner4735::GetClockDisplayText()
 {
-    if(!_active || _radio == NULL)
+    if(!_active)
     {
         return "Tuner not found!";
     }
 
-    if(clockdisplaypage == 1 || _seekmode != '0')
+    if(clockdisplaypage == 1 || _seekmode != Seek::Off)
     {
         return RDSMessage;
     }
@@ -333,9 +388,7 @@ String FMTuner4735::GetClockDisplayText()
         return Menu.GetLine(-(clockdisplaypage-1), 0);
     }
 
-
-    uint8_t rssi = _radio->getCurrentRSSI();
-    String t = GetFreqDisplayText() + "  RSSI: " + String(rssi) + " ";
+    String t = GetFreqDisplayText() + "  RSSI: " + String(_rssi) + " ";
     if(t.length() > 16)
         t = t.substring(0,16);
 
@@ -344,14 +397,27 @@ String FMTuner4735::GetClockDisplayText()
 
 void FMTuner4735::SwitchPreset(uint8_t num)
 {
+    if(num >= Config::PRESET_COUNT || !bandValid())
+        return;
+
     pmLogging.LogLn("FMTuner::SwitchPreset to " + String(num));
     _current_station_preset = num;
-    currentFrequency = setFrequency(_station_presets[num]);
-    _seekmode = '0';
+    _seekmode = Seek::Off;
+
+    // A preset that was never stored starts at the band's default frequency
+    const Band &b = _bands[_currentBand];
+    uint16_t freq = _station_presets[num];
+    if(freq < b.minimumFreq || freq > b.maximumFreq)
+        freq = b.currentFreq;
+
+    setFrequency(freq);
 }
 
 void FMTuner4735::SaveCurrentChannel(uint8_t preset)
 {
+    if(preset >= Config::PRESET_COUNT)
+        return;
+
     pmLogging.LogLn("Saving frequency " + String(currentFrequency)+ " as preset " + preset);
     _station_presets[preset] = currentFrequency;
 
@@ -360,71 +426,74 @@ void FMTuner4735::SaveCurrentChannel(uint8_t preset)
 
 void FMTuner4735::LoadPresets()
 {
-    pmLogging.LogLn("Load presets for band " + String(_currentBand));
-    if(_currentBand < 0 || _currentBand > 6)
-    {
-        pmLogging.LogLn(" ... invalid band");
-        return; 
-    }    
+    if(!bandValid())
+        return;
 
-    Band b = _bands[_currentBand];
+    pmLogging.LogLn("Load presets for band " + String(_currentBand));
+
+    const Band &b = _bands[_currentBand];
+
+    for(uint8_t i = 0; i < Config::PRESET_COUNT; i++)
+        _station_presets[i] = 0;
+    _station_presets[0] = b.currentFreq;
+    _current_station_preset = 0;
+
     Preferences _prefs;
     String prefname = "radio_tuner_" + String(b.bandName);
-    if(!_prefs.begin(prefname.c_str(), false)) 
+    if(!_prefs.begin(prefname.c_str(), false))
     {
         pmLogging.LogLn("unable to open preferences");
+        return;
     }
-    else
-    {
-        pmLogging.LogLn("Loading presets from SPIFFS");
-        _station_presets[0] = _prefs.getUShort("PRESET_0", b.currentFreq);
-        _station_presets[1] = _prefs.getUShort("PRESET_1", 0);
-        _station_presets[2] = _prefs.getUShort("PRESET_2", 0);
-        _station_presets[3] = _prefs.getUShort("PRESET_3", 0);
-        _station_presets[4] = _prefs.getUShort("PRESET_4", 0);
-        _station_presets[5] = _prefs.getUShort("PRESET_5", 0);
-        _station_presets[6] = _prefs.getUShort("PRESET_6", 0);
-        _station_presets[7] = _prefs.getUShort("PRESET_7", 0);
-        _current_station_preset = _prefs.getUShort("LASTPRESET", 0);
-        _prefs.end();
 
-        currentFrequency = _station_presets[_current_station_preset];
+    for(uint8_t i = 0; i < Config::PRESET_COUNT; i++)
+    {
+        String key = "PRESET_" + String(i);
+        _station_presets[i] = _prefs.getUShort(key.c_str(), _station_presets[i]);
     }
+
+    uint16_t last = _prefs.getUShort("LASTPRESET", 0);
+    _current_station_preset = last < Config::PRESET_COUNT ? (uint8_t)last : 0;
+
+    _prefs.end();
 }
 
 void FMTuner4735::SavePresets()
 {
-    pmLogging.LogLn("Save presets band " + String(_currentBand));
-    if(_currentBand < 0 || _currentBand > 7)
-    {
-        pmLogging.LogLn(" ... invalid band");
-        return; 
-    } 
+    if(!bandValid())
+        return;
 
-    Band b = _bands[_currentBand];
+    pmLogging.LogLn("Save presets band " + String(_currentBand));
+
+    const Band &b = _bands[_currentBand];
 
     Preferences _prefs;
     String prefname = "radio_tuner_" + String(b.bandName);
-    pmLogging.LogLn(prefname);
     if(!_prefs.begin(prefname.c_str(), false))
     {
         pmLogging.LogLn("Could not open preset file " + prefname);
         return;
     }
-    _prefs.putUShort("PRESET_0", _station_presets[0]);
-    _prefs.putUShort("PRESET_1", _station_presets[1]);
-    _prefs.putUShort("PRESET_2", _station_presets[2]);
-    _prefs.putUShort("PRESET_3", _station_presets[3]);
-    _prefs.putUShort("PRESET_4", _station_presets[4]);
-    _prefs.putUShort("PRESET_5", _station_presets[5]);
-    _prefs.putUShort("PRESET_6", _station_presets[6]);
-    _prefs.putUShort("PRESET_7", _station_presets[7]);
-    _prefs.putUShort("LASTPRESET", _current_station_preset);
+
+    // Only changed values are written, to spare the flash
+    for(uint8_t i = 0; i < Config::PRESET_COUNT; i++)
+    {
+        String key = "PRESET_" + String(i);
+        if(!_prefs.isKey(key.c_str()) || _prefs.getUShort(key.c_str(), 0) != _station_presets[i])
+            _prefs.putUShort(key.c_str(), _station_presets[i]);
+    }
+
+    if(!_prefs.isKey("LASTPRESET") || _prefs.getUShort("LASTPRESET", 0) != _current_station_preset)
+        _prefs.putUShort("LASTPRESET", _current_station_preset);
+
     _prefs.end();
 }
 
-String UpdateRDSMessage(String oldmsg, char * newmsg)
+static String UpdateRDSMessage(const String &oldmsg, const char *newmsg)
 {
+    if(newmsg == NULL)
+        return oldmsg;
+
     String newstr = String(newmsg);
     newstr.trim();
 
@@ -440,187 +509,147 @@ String UpdateRDSMessage(String oldmsg, char * newmsg)
     return newstr;
 }
 
+void FMTuner4735::clearRDS()
+{
+    RDSMessage.clear();
+    RDSStationName.clear();
+    RDSTime.clear();
+}
+
 void FMTuner4735::checkRDS()
 {
-    if(!_active)
-        return;
-
     _radio->getRdsStatus();
     if (_radio->getRdsReceived())
     {
         if (_radio->getRdsSync() && _radio->getRdsSyncFound())
         {
-            rdsMsg = _radio->getRdsText2A();
-            stationName = _radio->getRdsText0A();
-            rdsTime = _radio->getRdsTime();
-
-            String msg = UpdateRDSMessage(RDSMessage, rdsMsg);
-            if(msg != RDSMessage && msg != "")
-            {
+            String msg = UpdateRDSMessage(RDSMessage, _radio->getRdsText2A());
+            if(msg != "")
                 RDSMessage = msg;
-                //pmLogging.LogLn("RDS Message: '" + RDSMessage + "'");
-            }
 
-            String stationname = UpdateRDSMessage(RDSStationName, stationName);
-            if(stationname != RDSStationName && stationname != "")
-            {
+            String stationname = UpdateRDSMessage(RDSStationName, _radio->getRdsText0A());
+            if(stationname != "")
                 RDSStationName = stationname;
-                //pmLogging.LogLn("RDS Stationname: '" + RDSStationName+ "'");
-            }
 
-            String time = UpdateRDSMessage(RDSTime, rdsTime);
-            if(time != RDSTime && time != "")
-            {
+            String time = UpdateRDSMessage(RDSTime, _radio->getRdsTime());
+            if(time != "")
                 RDSTime = time;
-                //pmLogging.LogLn("RDS Time: '" + RDSTime+ "'");
-            }
         }
     }
 }
 
-void FMTuner4735::Loop(char ch)
+void FMTuner4735::HandleCommand(Command cmd)
 {
-    if(!_active)
+    if(!_active || !_running)
         return;
+
+    switch(cmd)
+    {
+        case Command::StepUp:
+            step(_smallstep);
+            pmLogging.LogLn("Frequency up " + String(_smallstep));
+            break;
+        case Command::StepDown:
+            step(-(int32_t)_smallstep);
+            pmLogging.LogLn("Frequency down " + String(_smallstep));
+            break;
+        case Command::BigStepUp:
+            step(_step);
+            pmLogging.LogLn("Frequency up " + String(_step));
+            break;
+        case Command::BigStepDown:
+            step(-(int32_t)_step);
+            pmLogging.LogLn("Frequency down " + String(_step));
+            break;
+        case Command::SeekUp:
+            startSeek(Seek::Up);
+            break;
+        case Command::SeekDown:
+            startSeek(Seek::Down);
+            break;
+        case Command::SeekStop:
+            _seekmode = Seek::Off;
+            pmLogging.LogLn("Seek stopped");
+            DisplayInfo();
+            break;
+        case Command::VolumeUp:
+            _radio->volumeUp();
+            _volume = _radio->getVolume();
+            pmLogging.LogLn("Volume: " + String(_volume));
+            break;
+        case Command::VolumeDown:
+            _radio->volumeDown();
+            _volume = _radio->getVolume();
+            pmLogging.LogLn("Volume: " + String(_volume));
+            break;
+        default:
+            break;
+    }
+}
+
+void FMTuner4735::Loop()
+{
+    if(!_active || !_running || !bandValid())
+        return;
+
     unsigned long now = millis();
 
     if((now - clockdisplaypagetimer) > 15000UL)
     {
         clockdisplaypage++;
-        if(clockdisplaypage == 2 + Menu.InfoPages)
+        if(clockdisplaypage >= 2 + Menu.InfoPages)
             clockdisplaypage = 0;
-        
-        clockdisplaypagetimer = now;  
+
+        clockdisplaypagetimer = now;
     }
 
     if(now - _lastMQTTUpdate > 5000UL)
     {
-        if(mqttsetup)
-        {   
+        _lastMQTTUpdate = now;
+
+        _mqtt.Ensure(setupMQTT);
+        if(_mqtt.Ready())
             sendMQTTState();
-        } else if(pmCommonLib.MQTTConnector.isActive())
-            setupMQTT();
     }
 
     if(now - _lastSignalUpdate > 1000UL)
     {
-        _radio->getCurrentReceivedSignalQuality();
-        SignalIndicator.SetValue(_radio->getCurrentRSSI());
+        readSignal();
+        SignalIndicator.SetValue(_rssi);
         _lastSignalUpdate = now;
     }
 
-    if(_seekmode != '0' && ch != 't')
-    {
-        delay(100);
-        _radio->getCurrentReceivedSignalQuality();
-        uint8_t rssi = _radio->getCurrentRSSI();
-        uint8_t snr = _radio->getCurrentSNR();
-        if(rssi < 23 || (now - _seektimer) > 6000UL)
-        {
-            ch = _seekmode;
-            char str[100];
-            snprintf(str, sizeof(str), "Seeking .... Freq: %2.2d | RSSI: %2.2d | SNR: %2.2d", currentFrequency, rssi, snr);
-            pmLogging.LogLn(str);
-        }
+    seekLoop(now);
 
-    }
-
+    // The dial tunes
     if(now - _lastRotaryRead > 100UL)
     {
         _lastRotaryRead = now;
         int64_t rotary = RotaryEncoder.GetCounter();
         if(rotary != _lastRotaryCount)
         {
-            float diff = (float)(rotary - _lastRotaryCount) / 5.0;
-            if(abs(diff) < 1.0)
-                if(diff > 0)
-                    diff = 1;
-                else if(diff < 0)
-                    diff = -1;
-                else
-                    diff = 0;
+            // Turning faster makes bigger steps
+            int32_t clicks = (int32_t)(rotary - _lastRotaryCount);
+            int32_t steps = clicks / 5;
+            if(steps == 0)
+                steps = clicks > 0 ? 1 : -1;
 
-            
             _lastRotaryCount = rotary;
-            _seekmode = '0';
-            setFrequency((int)currentFrequency + (int)((int)_smallstep * (int)diff));
-            frequencychangetimeout = now + 500;
+            step((int32_t)_smallstep * steps);
             return;
         }
-        _lastRotaryCount = rotary;
-    }
-    
-    bool channelchanged = false;
-    switch(ch)
-    {
-        case 'o':
-            setFrequency(currentFrequency + _smallstep); 
-            _seekmode = '0';
-            channelchanged = true;
-            pmLogging.LogLn("Frequency up " + String(_smallstep));
-            break;
-        case 'i':
-            setFrequency(currentFrequency - _smallstep);
-            _seekmode = '0';
-            channelchanged = true;
-            pmLogging.LogLn("Frequency down " + String(_smallstep));
-            break;
-        case 'I':
-            setFrequency(currentFrequency + _step);     
-            _seekmode = '0';
-            channelchanged = true;
-            pmLogging.LogLn("Frequency up " + String(_step));
-            break;
-        case 'O':
-            setFrequency(currentFrequency - _step);
-            _seekmode = '0';
-            channelchanged = true;
-            pmLogging.LogLn("Frequency down " + String(_step));
-            break;
-        case 'u':
-            _seekmode = ch;
-            setFrequency(currentFrequency + _smallstep);
-            _seektimer = millis();
-            channelchanged = true;
-            pmLogging.LogLn("Start seek up");
-            break;
-        case 'z':
-            _seekmode = ch;
-            setFrequency(currentFrequency - _smallstep);
-            pmLogging.LogLn("Start seek down");
-            _seektimer = millis();
-            channelchanged = true;
-            break;
-        case 't':
-            _seekmode = '0';
-            pmLogging.LogLn("Seek stopped");
-            DisplayInfo();
-            break;       
-        case '+':
-            _radio->volumeUp();
-            _volume = _radio->getVolume();
-            DisplayInfo();
-            break;
-        case '-':
-            _radio->volumeDown();
-            _volume = _radio->getVolume();
-            DisplayInfo();
-            break;
     }
 
-    currentFrequency = _radio->getCurrentFrequency();
-    if(previousFrequency != currentFrequency && now > frequencychangetimeout) 
+    // Act on a new frequency once the dial has been at rest for a moment
+    if(previousFrequency != currentFrequency && now - _frequencyChangedAt > 500UL)
     {
         pmLogging.LogLn("Frequency changed to " + String(currentFrequency) );
         previousFrequency = currentFrequency;
-        
+
         if(TunerButtons.SavePresetButtonPressed)
             SaveCurrentChannel(_current_station_preset);
 
-        RDSMessage.clear();
-        RDSStationName.clear();
-        RDSTime.clear();
-        delay(200);
+        clearRDS();
         _lastRDSUpdate = now;
     }
 

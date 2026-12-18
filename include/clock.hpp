@@ -18,15 +18,24 @@ class Clock : i2cdevice
     
         TimeChangeRule CEST = {"CEST", Last, Sun, Mar, 2, 120};     // Central European Summer Time
         TimeChangeRule CET = {"CET ", Last, Sun, Oct, 3, 60};       // Central European Standard Time
-        Timezone *_ce;
+        Timezone *_ce = nullptr;
 
     public:
         Clock(TwoWire &wire);
 
-        bool SetByNTP();
-        String TimeTToString(tmElements_t time, bool seconds);
-        String TimeTToString(tm time, bool seconds);
-        String GetDateTimeString(time_t time, bool seconds);
+        // Starts SNTP. Call once from the network task when WiFi is up.
+        static void StartNTP();
+
+        // The system time has been set by SNTP
+        static bool SystemTimeValid();
+
+        // Writes the (SNTP synchronized) system time to the RTC
+        bool SetFromSystemTime();
+
+        // Formats a local time
+        String FormatTime(time_t localtime, bool seconds);
+
+        // Current local time, from the RTC (or the system clock without RTC)
         String GetDateTimeString(bool seconds = true);
 
         String FormatDateTime(int year, int month, int day, int hour, int minute, int seconds, bool showseconds);

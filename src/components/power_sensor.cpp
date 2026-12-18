@@ -16,14 +16,13 @@ void PowerSensorClass::Begin(uint8_t adr)
         _ina.setCalibration_16V_400mA();
         _active = true;
     }
+
+    _lastRead = millis();
 }
 
 bool PowerSensorClass::mqttSetup()
 {
-    if(setupmqtt)
-        return false;
 
-    pmLogging.LogLn("Setting up MQTT client");
 
     if(!pmCommonLib.MQTTConnector.SetupSensor("Current", "INA219", "current", "mA", "mdi:current-dc"))
     {
@@ -35,8 +34,6 @@ bool PowerSensorClass::mqttSetup()
     pmCommonLib.MQTTConnector.SetupSensor("ShuntVoltage", "INA219", "voltage", "mV", "mdi:flash-triangle");
     pmCommonLib.MQTTConnector.SetupSensor("LoadVoltage", "INA219", "voltage", "V", "mdi:flash-triangle");
     pmCommonLib.MQTTConnector.SetupSensor("Power", "INA219", "power", "W", "mdi:flash-triangle");
-
-    setupmqtt = true;
 
     pmLogging.LogLn("Power Sensor mqtt setup done!");
     return true;
@@ -77,8 +74,7 @@ void PowerSensorClass::Loop() {
 
     _lastRead = now;
 
-    if(!setupmqtt && pmCommonLib.MQTTConnector.isActive())
-        mqttSetup();
+    _mqtt.Ensure(mqttSetup);
 
     _current = _ina.getCurrent_mA();
     _busvoltage = _ina.getBusVoltage_V();
@@ -86,7 +82,7 @@ void PowerSensorClass::Loop() {
     _loadvoltage = _busvoltage + (_shuntvoltage / 1000.0);
     _power = _ina.getPower_mW() / 1000.0;
 
-    if(setupmqtt)
+    if(_mqtt.Ready())
     {
         JsonDocument payload;
         payload["Current"] = String(_current);
@@ -95,7 +91,7 @@ void PowerSensorClass::Loop() {
         payload["LoadVoltage"] = String(_loadvoltage);
         payload["Power"] = String(_power);
 
-        pmCommonLib.MQTTConnector.PublishMessage(payload, "INA219");
+        Mqtt::Publish(payload, "INA219");
     }
 }
 

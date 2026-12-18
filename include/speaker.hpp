@@ -1,6 +1,9 @@
 #include <Arduino.h>
 #include "pmCommonLib.hpp"
 
+#ifndef SPEAKER_H
+#define SPEAKER_H
+
 class Speaker
 {
     private:
@@ -12,6 +15,7 @@ class Speaker
         void TurnOn();
         void TurnOff();
         void Toggle();
-        
-        void ExecuteCommand(char ch);
+        bool IsOn() { return _onoff; }
 };
+
+#endif

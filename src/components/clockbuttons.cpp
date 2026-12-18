@@ -1,93 +1,38 @@
 #include "clock_buttons.hpp"
 
-
-ClockButtons::ClockButtons(TwoWire* twowire, uint8_t adr) : i2cdevice(twowire, adr)
+ClockButtons::ClockButtons(TwoWire* twowire, uint8_t adr)
 {
-    if(!isActive())
-    {
-        pmLogging.LogLn("clock buttons not found!");
-        return;
-    }
-
-    pmLogging.LogLn("Initializing clock buttons");
-
-    _pcf = new PCF8574(twowire,adr);
-    _pcf->pinMode(P0, INPUT);
-    _pcf->pinMode(P1, INPUT);
-    _pcf->pinMode(P2, INPUT);
-    _pcf->pinMode(P3, INPUT);
-    _pcf->pinMode(P4, INPUT);
-    _pcf->pinMode(P5, INPUT);
-    _pcf->pinMode(P6, INPUT);
-    _pcf->pinMode(P7, INPUT);
-    _pcf->begin();
-    
-    _lastRead = millis() - 505;
+    _panel.Setup(twowire, adr);
 }
 
 void ClockButtons::DisplayInfo()
 {
-    if(!isActive())
+    if(!_panel.IsActive())
         return;
 
-    PCF8574::DigitalInput input = _pcf->digitalReadAll();
+    uint8_t raw = _panel.ReadRaw();
 
-    pmLogging.LogLn(String(input.p0)  +" " + String(input.p1) +" " + String(input.p2) +" " + String(input.p3) +" " + String(input.p4) +" " + String(input.p5) +" " + String(input.p6) +" " + String(input.p7));
+    String line;
+    for(uint8_t i = 0; i < 8; i++)
+    {
+        // Same output as before: 0 = pressed
+        line += (raw & (1 << i)) ? "0 " : "1 ";
+    }
+
+    pmLogging.LogLn(line);
 }
 
-int ClockButtons::readInputs()
+int ClockButtons::ReadButton()
 {
-    if(!isActive())
-        return 0;
-
-
-    int button = 0;
-    button1_pressed = false;
-    button2_pressed = false;
-    PCF8574::DigitalInput read = _pcf->digitalReadAll();
-
-    if(read.p0 == 0)
-    {
-        button1_pressed = true;
-    }
-    
-    if(read.p1 == 0)
-    {
-        button2_pressed = true;
-    }
-    
-    if(read.p2 == 0)
-        button = 3;
-    else if(read.p3 == 0)
-        button = 4;
-    else if(read.p4 == 0)
-        button = 5;
-    else if(read.p5 == 0)
-        button = 6;
-    else if(read.p6 == 0)
-        button = 7;
-    else if(read.p7 == 0)
-        button = 8;
-   
-    return button;
+    return RadioLogic::LowestBit(_panel.ReadRaw()) + 1;
 }
-
 
 int ClockButtons::Loop()
 {
-    unsigned long now = millis();
-    if(now - _lastRead < 500UL)
-        return 0;
-    _lastRead = now;
+    int button = RadioLogic::LowestBit(_panel.Loop()) + 1;
 
-    int button = readInputs();
-
-    // Input is read twice for debouncing the switch!
     if(button != 0)
-    {
         pmLogging.LogLn("Clockbutton " + String(button) + " pressed!");
-        return button;
-    }
 
-    return 0;
+    return button;
 }

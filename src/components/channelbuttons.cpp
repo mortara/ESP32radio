@@ -28,7 +28,7 @@ ChannelButtons::ChannelButtons(TwoWire* twowire, uint8_t adr) : i2cdevice(twowir
 int ChannelButtons::Loop()
 {
     unsigned long now = millis();
-    if(now - _lastRead < 400 || !isActive())
+    if(now - _lastRead < 400 || !isActive() || _pcf8754 == nullptr)
         return 0;
     _lastRead = now;
 

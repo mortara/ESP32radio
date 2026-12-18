@@ -3,44 +3,49 @@
 #define PREFER_SDFAT_LIBRARY YES
 #include <Adafruit_VS1053.h>
 #include "pmCommonLib.hpp"
+#include "pins.h"
 
 #ifndef VS1053_h
 #define VS1053_h
 
-#define CLK 6       // SPI Clock, shared with SD card
-#define MISO 7      // Input data, from VS1053/SD card
-#define MOSI 18      // Output data, to VS1053/SD card
-
-#define BREAKOUT_RESET  -1     // VS1053 reset pin (output)
-#define BREAKOUT_XDCS    4    // VS1053 Data/command select pin (output)
-#define BREAKOUT_SD_CS    5
-#define BREAKOUT_MP3_CS    16
-
-
-
-// DREQ should be an Int pin, see http://arduino.cc/en/Reference/attachInterrupt
-#define BREAKOUT_DREQ 15       // VS1053 Data request, ideally an Interrupt pin
+// The VS1053 takes data in chunks of up to 32 bytes while DREQ is high
 #define MP3buffersize 32
-#define MinSizeToPlay 32
+
 class VS1053Player
 {
     private:
-        Adafruit_VS1053_FilePlayer  *_player;
+        Adafruit_VS1053_FilePlayer  *_player = nullptr;
+
+        // VS1053 attenuation: 0 = loudest, 254 = silent
         uint8_t _volume = 10;
         bool _active = false;
-        
+        bool _playing = false;
+
+        // The chip is used by the audio task (data) and the main loop (volume)
+        SemaphoreHandle_t _lock = nullptr;
+
+        static const uint8_t MutedVolume = 100;
+        static const uint8_t QuietestVolume = 100;
+
     public:
         void Setup();
 
         void Begin();
         void End();
         void SetVolume(uint8_t vol);
-        void PlayData(uint8_t size);
-        bool ReadyForData();
-        void ExecuteCommand(char ch);
-        void DisplayInfo();
+        uint8_t GetVolume() { return _volume; }
 
-        uint8_t Mp3buffer[MP3buffersize];
+        // Positive steps = louder
+        void ChangeVolume(int steps);
+
+        // Sends up to 32 bytes of stream data. Returns false if the chip
+        // was not ready; the data has to be sent again then.
+        bool PlayData(uint8_t *data, uint8_t size);
+        bool ReadyForData();
+
+        // Short test tone. Blocks for about a second.
+        void Beep();
+        void DisplayInfo();
 };
 
 extern VS1053Player MP3Player;

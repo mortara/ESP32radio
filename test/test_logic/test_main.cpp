@@ -1,0 +1,448 @@
+// Host tests for lib/RadioLogic.  Run with:  pio test -e native
+
+#include <unity.h>
+#include <radio_logic.h>
+
+using namespace RadioLogic;
+
+void setUp(void) {}
+void tearDown(void) {}
+
+// --- WrapIndex ---------------------------------------------------------------
+
+void test_wrap_index_previous_from_first_goes_to_last(void)
+{
+    // This is the case that used to crash: "previous category" from entry 0.
+    TEST_ASSERT_EQUAL_INT(8, WrapIndex(0 - 1, 9));
+    TEST_ASSERT_EQUAL_INT(9, WrapIndex(0 - 1, 10));
+}
+
+void test_wrap_index_next_from_last_goes_to_first(void)
+{
+    TEST_ASSERT_EQUAL_INT(0, WrapIndex(8 + 1, 9));
+}
+
+void test_wrap_index_inside_range_is_unchanged(void)
+{
+    TEST_ASSERT_EQUAL_INT(4, WrapIndex(4, 9));
+}
+
+void test_wrap_index_empty_list(void)
+{
+    TEST_ASSERT_EQUAL_INT(0, WrapIndex(3, 0));
+    TEST_ASSERT_EQUAL_INT(0, WrapIndex(-1, 0));
+}
+
+// --- WrapFrequency -----------------------------------------------------------
+
+void test_wrap_frequency_inside_band(void)
+{
+    TEST_ASSERT_EQUAL_UINT16(10390, WrapFrequency(10390, 8790, 10800));
+}
+
+void test_wrap_frequency_above_band_continues_at_bottom(void)
+{
+    TEST_ASSERT_EQUAL_UINT16(8800, WrapFrequency(10810, 8790, 10800));
+}
+
+void test_wrap_frequency_below_band_continues_at_top(void)
+{
+    TEST_ASSERT_EQUAL_UINT16(10790, WrapFrequency(8780, 8790, 10800));
+}
+
+void test_wrap_frequency_zero_preset_lands_in_band(void)
+{
+    uint16_t f = WrapFrequency(0, 8790, 10800);
+    TEST_ASSERT_TRUE(f >= 8790 && f <= 10800);
+
+    f = WrapFrequency(0, 150, 279);
+    TEST_ASSERT_TRUE(f >= 150 && f <= 279);
+}
+
+void test_wrap_frequency_negative_step_below_zero(void)
+{
+    // currentFrequency - step can become negative on long wave
+    uint16_t f = WrapFrequency(150 - 500, 150, 279);
+    TEST_ASSERT_TRUE(f >= 150 && f <= 279);
+}
+
+void test_wrap_frequency_degenerate_band(void)
+{
+    TEST_ASSERT_EQUAL_UINT16(100, WrapFrequency(5000, 100, 100));
+}
+
+// --- MarqueeInterval ---------------------------------------------------------
+
+void test_marquee_interval_short_text(void)
+{
+    TEST_ASSERT_EQUAL_UINT32(200, MarqueeInterval(300, 10));
+}
+
+void test_marquee_interval_long_text_does_not_underflow(void)
+{
+    // 31 characters used to make the unsigned subtraction wrap around,
+    // which stopped the marquee completely.
+    TEST_ASSERT_EQUAL_UINT32(50, MarqueeInterval(300, 31));
+    TEST_ASSERT_EQUAL_UINT32(50, MarqueeInterval(300, 200));
+}
+
+void test_marquee_interval_boundary(void)
+{
+    TEST_ASSERT_EQUAL_UINT32(60, MarqueeInterval(300, 24));
+    TEST_ASSERT_EQUAL_UINT32(50, MarqueeInterval(300, 25));
+}
+
+// --- ScaleToDuty -------------------------------------------------------------
+
+void test_scale_to_duty(void)
+{
+    TEST_ASSERT_EQUAL_UINT32(0, ScaleToDuty(8800, 8800, 10800, 255));
+    TEST_ASSERT_EQUAL_UINT32(255, ScaleToDuty(10800, 8800, 10800, 255));
+    TEST_ASSERT_EQUAL_UINT32(127, ScaleToDuty(9800, 8800, 10800, 255));
+    TEST_ASSERT_EQUAL_UINT32(0, ScaleToDuty(100, 8800, 10800, 255));
+    TEST_ASSERT_EQUAL_UINT32(255, ScaleToDuty(20000, 8800, 10800, 255));
+    TEST_ASSERT_EQUAL_UINT32(0, ScaleToDuty(5, 10, 10, 255));
+}
+
+// --- ButtonBank --------------------------------------------------------------
+
+void test_button_fires_once_while_held(void)
+{
+    ButtonBank bank(40);
+
+    TEST_ASSERT_EQUAL_UINT8(0, bank.Update(0x01, 0));   // seen, not yet stable
+    TEST_ASSERT_EQUAL_UINT8(0x01, bank.Update(0x01, 50)); // stable -> fires
+
+    // Holding the button must not fire again (this used to repeat every 200 ms)
+    for (uint32_t t = 100; t < 5000; t += 50)
+        TEST_ASSERT_EQUAL_UINT8(0, bank.Update(0x01, t));
+
+    TEST_ASSERT_EQUAL_UINT8(0x01, bank.Held());
+}
+
+void test_button_fires_again_after_release(void)
+{
+    ButtonBank bank(40);
+
+    bank.Update(0x04, 0);
+    TEST_ASSERT_EQUAL_UINT8(0x04, bank.Update(0x04, 50));
+    bank.Update(0x00, 100);
+    TEST_ASSERT_EQUAL_UINT8(0, bank.Update(0x00, 150));
+    TEST_ASSERT_EQUAL_UINT8(0, bank.Held());
+    bank.Update(0x04, 200);
+    TEST_ASSERT_EQUAL_UINT8(0x04, bank.Update(0x04, 250));
+}
+
+void test_button_bounce_is_ignored(void)
+{
+    ButtonBank bank(40);
+
+    TEST_ASSERT_EQUAL_UINT8(0, bank.Update(0x01, 0));
+    TEST_ASSERT_EQUAL_UINT8(0, bank.Update(0x00, 10));
+    TEST_ASSERT_EQUAL_UINT8(0, bank.Update(0x01, 20));
+    TEST_ASSERT_EQUAL_UINT8(0, bank.Update(0x00, 30));
+    TEST_ASSERT_EQUAL_UINT8(0, bank.Update(0x00, 100));
+    TEST_ASSERT_EQUAL_UINT8(0, bank.Held());
+}
+
+void test_button_repeat_only_for_masked_buttons(void)
+{
+    // bit 1 repeats, bit 0 does not
+    ButtonBank bank(40, 0x02, 600, 200);
+
+    bank.Update(0x03, 0);
+    TEST_ASSERT_EQUAL_UINT8(0x03, bank.Update(0x03, 50));
+
+    TEST_ASSERT_EQUAL_UINT8(0, bank.Update(0x03, 600));     // before repeat delay
+    TEST_ASSERT_EQUAL_UINT8(0x02, bank.Update(0x03, 650));  // first repeat
+    TEST_ASSERT_EQUAL_UINT8(0, bank.Update(0x03, 800));
+    TEST_ASSERT_EQUAL_UINT8(0x02, bank.Update(0x03, 850));  // next repeat
+}
+
+void test_button_long_press_reported_once(void)
+{
+    ButtonBank bank(40, 0, 600, 200, 1500);
+
+    bank.Update(0x10, 0);
+    bank.Update(0x10, 50);
+    TEST_ASSERT_EQUAL_UINT8(0, bank.TakeLongPressed());
+
+    bank.Update(0x10, 1000);
+    TEST_ASSERT_EQUAL_UINT8(0, bank.TakeLongPressed());
+
+    bank.Update(0x10, 1600);
+    TEST_ASSERT_EQUAL_UINT8(0x10, bank.TakeLongPressed());
+
+    bank.Update(0x10, 3000);
+    TEST_ASSERT_EQUAL_UINT8(0, bank.TakeLongPressed());
+}
+
+void test_button_works_across_millis_overflow(void)
+{
+    ButtonBank bank(40);
+
+    uint32_t t = 0xFFFFFFF0u;
+    bank.Update(0x01, t);
+    TEST_ASSERT_EQUAL_UINT8(0x01, bank.Update(0x01, t + 50)); // wrapped around
+}
+
+void test_lowest_bit(void)
+{
+    TEST_ASSERT_EQUAL_INT(-1, LowestBit(0));
+    TEST_ASSERT_EQUAL_INT(0, LowestBit(0x01));
+    TEST_ASSERT_EQUAL_INT(3, LowestBit(0x18));
+    TEST_ASSERT_EQUAL_INT(7, LowestBit(0x80));
+}
+
+// --- ICY metadata ------------------------------------------------------------
+
+void test_parse_stream_title(void)
+{
+    char title[64];
+
+    TEST_ASSERT_TRUE(ParseStreamTitle("StreamTitle='Artist - Song';StreamUrl='';", title, sizeof(title)));
+    TEST_ASSERT_EQUAL_STRING("Artist - Song", title);
+}
+
+void test_parse_stream_title_with_apostrophe(void)
+{
+    char title[64];
+
+    TEST_ASSERT_TRUE(ParseStreamTitle("StreamTitle='Don't Stop';", title, sizeof(title)));
+    TEST_ASSERT_EQUAL_STRING("Don't Stop", title);
+}
+
+void test_parse_stream_title_missing(void)
+{
+    char title[64];
+
+    TEST_ASSERT_FALSE(ParseStreamTitle("StreamUrl='http://x';", title, sizeof(title)));
+    TEST_ASSERT_EQUAL_STRING("", title);
+}
+
+void test_parse_stream_title_truncates(void)
+{
+    char title[8];
+
+    TEST_ASSERT_TRUE(ParseStreamTitle("StreamTitle='0123456789';", title, sizeof(title)));
+    TEST_ASSERT_EQUAL_STRING("0123456", title);
+}
+
+void test_icy_passthrough_without_metadata(void)
+{
+    IcyParser parser;
+    parser.Reset(0);
+
+    uint8_t in[] = {1, 2, 3, 4, 5};
+    uint8_t out[5];
+
+    TEST_ASSERT_EQUAL_UINT32(5, parser.Feed(in, 5, out));
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(in, out, 5);
+    TEST_ASSERT_FALSE(parser.TakeTitleChanged());
+}
+
+// Builds a stream: 4 audio bytes, metadata block, 4 audio bytes, empty block, 2 audio bytes
+static size_t buildIcyStream(uint8_t *stream)
+{
+    const char *meta = "StreamTitle='Hello';";
+    size_t metaLen = strlen(meta);     // 20 -> 2 blocks of 16 bytes
+    size_t pos = 0;
+
+    for (uint8_t i = 0; i < 4; i++)
+        stream[pos++] = (uint8_t)(0xA0 + i);
+
+    stream[pos++] = 2;
+    memset(&stream[pos], 0, 32);
+    memcpy(&stream[pos], meta, metaLen);
+    pos += 32;
+
+    for (uint8_t i = 0; i < 4; i++)
+        stream[pos++] = (uint8_t)(0xB0 + i);
+
+    stream[pos++] = 0;
+
+    stream[pos++] = 0xC0;
+    stream[pos++] = 0xC1;
+
+    return pos;
+}
+
+void test_icy_strips_metadata_and_reports_title(void)
+{
+    uint8_t stream[64];
+    size_t len = buildIcyStream(stream);
+
+    IcyParser parser;
+    parser.Reset(4);
+
+    uint8_t out[64];
+    size_t audio = parser.Feed(stream, len, out);
+
+    uint8_t expected[] = {0xA0, 0xA1, 0xA2, 0xA3, 0xB0, 0xB1, 0xB2, 0xB3, 0xC0, 0xC1};
+    TEST_ASSERT_EQUAL_UINT32(sizeof(expected), audio);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(expected, out, sizeof(expected));
+
+    TEST_ASSERT_TRUE(parser.TakeTitleChanged());
+    TEST_ASSERT_FALSE(parser.TakeTitleChanged());
+    TEST_ASSERT_EQUAL_STRING("Hello", parser.Title());
+}
+
+void test_icy_works_byte_by_byte_and_in_place(void)
+{
+    uint8_t stream[64];
+    size_t len = buildIcyStream(stream);
+
+    IcyParser parser;
+    parser.Reset(4);
+
+    uint8_t collected[64];
+    size_t audio = 0;
+
+    // Chunk boundaries anywhere must not matter; feed in place (in == out)
+    for (size_t i = 0; i < len; i++)
+    {
+        uint8_t b = stream[i];
+        size_t n = parser.Feed(&b, 1, &b);
+        if (n == 1)
+            collected[audio++] = b;
+    }
+
+    uint8_t expected[] = {0xA0, 0xA1, 0xA2, 0xA3, 0xB0, 0xB1, 0xB2, 0xB3, 0xC0, 0xC1};
+    TEST_ASSERT_EQUAL_UINT32(sizeof(expected), audio);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(expected, collected, sizeof(expected));
+    TEST_ASSERT_EQUAL_STRING("Hello", parser.Title());
+}
+
+void test_icy_oversized_metadata_block_does_not_overflow(void)
+{
+    // 255 * 16 = 4080 bytes of metadata, far more than the parser buffers
+    static uint8_t stream[2 + 4080 + 2];
+    size_t pos = 0;
+
+    stream[pos++] = 0x11;
+    stream[pos++] = 255;
+    memset(&stream[pos], 'x', 4080);
+    memcpy(&stream[pos], "StreamTitle='Big';", 18);
+    pos += 4080;
+    stream[pos++] = 0x22;
+
+    IcyParser parser;
+    parser.Reset(1);
+
+    static uint8_t out[sizeof(stream)];
+    size_t audio = parser.Feed(stream, pos, out);
+
+    TEST_ASSERT_EQUAL_UINT32(2, audio);
+    TEST_ASSERT_EQUAL_UINT8(0x11, out[0]);
+    TEST_ASSERT_EQUAL_UINT8(0x22, out[1]);
+    TEST_ASSERT_EQUAL_STRING("Big", parser.Title());
+}
+
+void test_icy_reset_clears_title(void)
+{
+    uint8_t stream[64];
+    size_t len = buildIcyStream(stream);
+    uint8_t out[64];
+
+    IcyParser parser;
+    parser.Reset(4);
+    parser.Feed(stream, len, out);
+
+    parser.Reset(0);
+    TEST_ASSERT_EQUAL_STRING("", parser.Title());
+    TEST_ASSERT_FALSE(parser.TakeTitleChanged());
+}
+
+// --- Display text ------------------------------------------------------------
+
+void test_display_ascii_plain_text(void)
+{
+    char out[32];
+    TEST_ASSERT_EQUAL_UINT32(7, ToDisplayAscii("HR-Info", out, sizeof(out)));
+    TEST_ASSERT_EQUAL_STRING("HR-Info", out);
+}
+
+void test_display_ascii_umlauts(void)
+{
+    char out[64];
+    ToDisplayAscii("M\xC3\xBCnchen \xC3\x84rger Gru\xC3\x9F \xC3\x96l", out, sizeof(out));
+    TEST_ASSERT_EQUAL_STRING("Muenchen Aerger Gruss Oel", out);
+}
+
+void test_display_ascii_accents_and_unknown(void)
+{
+    char out[64];
+    // "Café" + euro sign (3 bytes) + emoji (4 bytes)
+    ToDisplayAscii("Caf\xC3\xA9 \xE2\x82\xAC \xF0\x9F\x8E\xB5!", out, sizeof(out));
+    TEST_ASSERT_EQUAL_STRING("Cafe ? ?!", out);
+}
+
+void test_display_ascii_truncates_safely(void)
+{
+    char out[5];
+    size_t len = ToDisplayAscii("\xC3\xBC\xC3\xBC\xC3\xBC", out, sizeof(out));
+    TEST_ASSERT_EQUAL_UINT32(4, len);
+    TEST_ASSERT_EQUAL_STRING("ueue", out);
+}
+
+void test_display_ascii_broken_utf8(void)
+{
+    char out[16];
+    ToDisplayAscii("a\xC3", out, sizeof(out));   // sequence cut off at the end
+    TEST_ASSERT_EQUAL_STRING("a", out);
+
+    ToDisplayAscii("a\x80" "b", out, sizeof(out)); // stray continuation byte
+    TEST_ASSERT_EQUAL_STRING("ab", out);
+
+    ToDisplayAscii(NULL, out, sizeof(out));
+    TEST_ASSERT_EQUAL_STRING("", out);
+}
+
+int main(int, char **)
+{
+    UNITY_BEGIN();
+
+    RUN_TEST(test_wrap_index_previous_from_first_goes_to_last);
+    RUN_TEST(test_wrap_index_next_from_last_goes_to_first);
+    RUN_TEST(test_wrap_index_inside_range_is_unchanged);
+    RUN_TEST(test_wrap_index_empty_list);
+
+    RUN_TEST(test_wrap_frequency_inside_band);
+    RUN_TEST(test_wrap_frequency_above_band_continues_at_bottom);
+    RUN_TEST(test_wrap_frequency_below_band_continues_at_top);
+    RUN_TEST(test_wrap_frequency_zero_preset_lands_in_band);
+    RUN_TEST(test_wrap_frequency_negative_step_below_zero);
+    RUN_TEST(test_wrap_frequency_degenerate_band);
+
+    RUN_TEST(test_marquee_interval_short_text);
+    RUN_TEST(test_marquee_interval_long_text_does_not_underflow);
+    RUN_TEST(test_marquee_interval_boundary);
+
+    RUN_TEST(test_scale_to_duty);
+
+    RUN_TEST(test_button_fires_once_while_held);
+    RUN_TEST(test_button_fires_again_after_release);
+    RUN_TEST(test_button_bounce_is_ignored);
+    RUN_TEST(test_button_repeat_only_for_masked_buttons);
+    RUN_TEST(test_button_long_press_reported_once);
+    RUN_TEST(test_button_works_across_millis_overflow);
+    RUN_TEST(test_lowest_bit);
+
+    RUN_TEST(test_parse_stream_title);
+    RUN_TEST(test_parse_stream_title_with_apostrophe);
+    RUN_TEST(test_parse_stream_title_missing);
+    RUN_TEST(test_parse_stream_title_truncates);
+    RUN_TEST(test_icy_passthrough_without_metadata);
+    RUN_TEST(test_icy_strips_metadata_and_reports_title);
+    RUN_TEST(test_icy_works_byte_by_byte_and_in_place);
+    RUN_TEST(test_icy_oversized_metadata_block_does_not_overflow);
+    RUN_TEST(test_icy_reset_clears_title);
+
+    RUN_TEST(test_display_ascii_plain_text);
+    RUN_TEST(test_display_ascii_umlauts);
+    RUN_TEST(test_display_ascii_accents_and_unknown);
+    RUN_TEST(test_display_ascii_truncates_safely);
+    RUN_TEST(test_display_ascii_broken_utf8);
+
+    return UNITY_END();
+}

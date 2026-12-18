@@ -7,7 +7,7 @@ Speaker::Speaker(int pin)
 
     pmLogging.LogLn("Setup speaker");
 
-    pinMode(_relaispin, OUTPUT);
+    // Set the level first so the relais does not click on when the pin becomes an output
     digitalWrite(_relaispin, HIGH);
     pinMode(_relaispin, OUTPUT);
     _onoff = false;

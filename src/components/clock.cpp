@@ -1,59 +1,56 @@
 #include "clock.hpp"
 
+static const char *TimeZoneSpec = "CET-1CEST,M3.5.0,M10.5.0/3";
+
+// 2024-01-01 00:00:00 UTC. A system time before that has not been set yet.
+static const time_t EarliestValidTime = 1704067200;
 
 Clock::Clock(TwoWire &wire) : i2cdevice(&wire, 0x68)
 {
-    _rtc.begin();
-
-    //setSyncProvider([&](){return this->_rtc.get();});
-
-    setenv("TZ","CET-1CEST,M3.5.0,M10.5.0/3",1);
+    setenv("TZ", TimeZoneSpec, 1);
     tzset();
 
     _ce = new Timezone(CEST, CET);
 
-    if(timeStatus() != timeSet)
-        Serial.println("Unable to sync with the RTC");
-    else
-        Serial.println("RTC has set the system time");
-    _active = true;
-    
+    _active = isActive();
+
+    if(!_active)
+    {
+        pmLogging.LogLn("RTC not found, using the system clock");
+        return;
+    }
+
+    _rtc.begin();
 }
 
-bool Clock::SetByNTP()
+void Clock::StartNTP()
 {
-    pmLogging.LogLn("Setting time by NTP Server");
+    pmLogging.LogLn("Starting NTP time sync");
+    configTzTime(TimeZoneSpec, "ptbtime1.ptb.de", "ptbtime2.ptb.de", "ptbtime3.ptb.de");
+}
 
-    configTzTime("CET-1CEST,M3.5.0,M10.5.0/3", "ptbtime1.ptb.de", "ptbtime2.ptb.de", "ptbtime3.ptb.de");
-    //configTime(0,0, "ptbtime1.ptb.de");
+bool Clock::SystemTimeValid()
+{
+    return time(nullptr) > EarliestValidTime;
+}
 
-    tm time = {0};
-    time.tm_isdst = -1;
-
-    if(!getLocalTime(&time))
+bool Clock::SetFromSystemTime()
+{
+    if(!SystemTimeValid())
     {
-        pmLogging.LogLn("Could not get local time!");
+        pmLogging.LogLn("System time is not set, RTC left unchanged");
         return false;
     }
+
+    _timeset = true;
 
     if(!_active)
         return true;
 
-    pmLogging.LogLn("dst = " + String(time.tm_isdst));
+    // The RTC runs in UTC
+    _rtc.set(time(nullptr));
 
-    time_t now = mktime(&time);
-    
-    _rtc.set(now); 
-    
-    _timeset = true;
-    time_t timeSinceEpoch = mktime(&time);
-    now = _rtc.get();
-    tmElements_t tme;
-    _rtc.read(tme);
-    pmLogging.LogLn("tme = " + TimeTToString(tme, true));
-    pmLogging.LogLn("now = " + GetDateTimeString(now));
-    pmLogging.LogLn("timeSinceEpoch = " + GetDateTimeString(timeSinceEpoch));
-
+    pmLogging.LogLn("RTC set to " + GetDateTimeString());
     return true;
 }
 
@@ -70,58 +67,28 @@ void Clock::DisplayInfo()
         pmLogging.LogLn("Clock set by NTP = NO" );
 
     pmLogging.LogLn("Current date = " + GetDateTimeString());
-    //pmLogging.LogLn("DS3231 time = " + String(_rtc.get()));
 }
 
-String Clock::TimeTToString(tmElements_t time, bool seconds)
+String Clock::FormatTime(time_t localtime, bool seconds)
 {
-    return FormatDateTime(time.Year, time.Month, time.Day, time.Hour, time.Minute,time.Second, seconds);
-}
-
-String Clock::TimeTToString(tm time, bool seconds)
-{
-    time_t nt = mktime(&time);
-    return GetDateTimeString(nt,seconds);
-    //return FormatDateTime(time.tm_year+1900, time.tm_mon+1, time.tm_mday, time.tm_hour, time.tm_min,time.tm_sec, seconds);
-}
-
-String Clock::GetDateTimeString(time_t time, bool seconds)
-{
-    return FormatDateTime(year(time), month(time), day(time), hour(time), minute(time),second(time), seconds);
+    return FormatDateTime(year(localtime), month(localtime), day(localtime), hour(localtime), minute(localtime), second(localtime), seconds);
 }
 
 String Clock::FormatDateTime(int year, int month, int day, int hour, int minute, int seconds, bool showseconds)
 {
-    String y = String(year);
-    String m = String(month);
-    if(m.length() == 1)
-        m = "0" + m;
+    char buf[24];
 
-    String d = String(day);
-    if(d.length() == 1)
-        d = "0" + d;
-
-    String h = String(hour);
-    if(h.length() == 1)
-       h  = "0" + h;
-
-    String mi = String(minute);
-    if(mi.length() == 1)
-        mi = "0" + mi;
-
-    String s = String(seconds);
-    if(s.length() == 1)
-        s = "0" + s;
-
-    String result = d + "." + m + "." + y + " " + h + ":" + mi;
     if(showseconds)
-        result = result + ":" + s;
+        snprintf(buf, sizeof(buf), "%02d.%02d.%04d %02d:%02d:%02d", day, month, year, hour, minute, seconds);
+    else
+        snprintf(buf, sizeof(buf), "%02d.%02d.%04d %02d:%02d", day, month, year, hour, minute);
 
-    return result;
+    return String(buf);
 }
 
 String Clock::GetDateTimeString(bool seconds)
 {
-    time_t nt2 = _ce->toLocal(_rtc.get());
-    return GetDateTimeString(nt2, seconds);
+    time_t utc = _active ? _rtc.get() : time(nullptr);
+
+    return FormatTime(_ce->toLocal(utc), seconds);
 }
