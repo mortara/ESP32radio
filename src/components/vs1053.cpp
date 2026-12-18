@@ -35,12 +35,41 @@ void VS1053Player::Setup()
     else
         _active = true;
 
-    _player->setVolume(MutedVolume, MutedVolume);
+    // Nothing plays yet
+    powerDown();
+}
+
+// 0xFFFF in the volume register switches the analog drivers off, clock
+// multiplier 1.0x lets the digital part run at the crystal frequency only.
+void VS1053Player::powerDown()
+{
+    if(_player == nullptr || !_active)
+        return;
+
+    _player->sciWrite(VS1053_REG_VOLUME, 0xFFFF);
+    _player->sciWrite(VS1053_REG_CLOCKF, 0x0000);
+}
+
+void VS1053Player::powerUp()
+{
+    if(_player == nullptr || !_active)
+        return;
+
+    // 3.0x, as set by the library after a reset. The chip needs a moment
+    // until the clock is stable.
+    _player->sciWrite(VS1053_REG_CLOCKF, 0x6000);
+    delay(5);
 }
 
 void VS1053Player::Begin()
 {
     pmLogging.LogLn("starting vs1053");
+
+    {
+        ChipLock lock(_lock);
+        powerUp();
+    }
+
     _playing = true;
     SetVolume(_volume);
 }
@@ -54,7 +83,7 @@ void VS1053Player::End()
         return;
 
     ChipLock lock(_lock);
-    _player->setVolume(MutedVolume, MutedVolume);
+    powerDown();
 }
 
 void VS1053Player::DisplayInfo()
@@ -129,8 +158,10 @@ void VS1053Player::Beep()
     _player->sineTest(0x44, 500);
     _player->reset();
 
-    uint8_t vol = _playing ? _volume : MutedVolume;
-    _player->setVolume(vol, vol);
+    if(_playing)
+        _player->setVolume(_volume, _volume);
+    else
+        powerDown();
 }
 
 VS1053Player MP3Player;

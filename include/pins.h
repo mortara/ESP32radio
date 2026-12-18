@@ -68,7 +68,17 @@ namespace Config
     constexpr const char *MANUFACTURER = "Patrick Mortara";
     constexpr const char *MODEL = "RS555";
 
-    constexpr uint32_t CPU_FREQUENCY_MHZ = 160;
+    // 80 MHz is the lowest clock WiFi works with and saves power compared to
+    // 160. The setting "cpu frequency" of pmCommonLib overrides it when set.
+    constexpr uint32_t CPU_FREQUENCY_MHZ = 80;
+
+    // WiFi modem sleep: the receiver only wakes for the beacons of the access
+    // point instead of listening all the time. Applied once connected.
+    constexpr bool WIFI_MODEM_SLEEP = true;
+
+    // Also while an internet stream plays. Saves less there and may cause
+    // dropouts with access points that hold data back for long: test first.
+    constexpr bool WIFI_MODEM_SLEEP_WHILE_STREAMING = false;
 
     // Bus 1 runs slowly on purpose (long wires inside the cabinet).
     // Raise it if the wiring allows, the clock display gets much faster.

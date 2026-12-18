@@ -110,6 +110,10 @@ class Radio
         static void netTaskEntry(void *self);
         void netTask();
         void netTimeSync();
+        void netWifiPowerSave();
+        unsigned long _lastWifiSleepCheck = 0;
+        unsigned long _wifiUpSince = 0;
+        bool _wifiWasUp = false;
         static void mqttCallback(char *topic, uint8_t *payload, unsigned int length);
 
         void startNetTask();

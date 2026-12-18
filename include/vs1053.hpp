@@ -27,6 +27,11 @@ class VS1053Player
         static const uint8_t MutedVolume = 100;
         static const uint8_t QuietestVolume = 100;
 
+        // Idle state to save power: analog part off, clock multiplier off.
+        // Both expect the caller to hold the chip lock.
+        void powerDown();
+        void powerUp();
+
     public:
         void Setup();
 

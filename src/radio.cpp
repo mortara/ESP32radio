@@ -40,9 +40,50 @@ void Radio::netTask()
             UiQueue.Post([this, cmd]() { ExecuteCommand(cmd); });
 
         netTimeSync();
+        netWifiPowerSave();
 
         delay(10);
     }
+}
+
+// The library connects with modem sleep off, because a sleeping receiver can
+// miss the handshake. Once the connection stands, sleep is switched on unless
+// something needs the full data rate.
+void Radio::netWifiPowerSave()
+{
+    unsigned long now = millis();
+    if(now - _lastWifiSleepCheck < 1000UL)
+        return;
+    _lastWifiSleepCheck = now;
+
+    if(WiFi.status() != WL_CONNECTED)
+    {
+        _wifiWasUp = false;
+        return;
+    }
+
+    if(!_wifiWasUp)
+    {
+        _wifiWasUp = true;
+        _wifiUpSince = now;
+    }
+
+    // Let the connection settle first
+    if(now - _wifiUpSince < 5000UL)
+        return;
+
+    bool streaming = _currentInput == INPUT_INET;
+    bool want = Config::WIFI_MODEM_SLEEP
+             && (!streaming || Config::WIFI_MODEM_SLEEP_WHILE_STREAMING)
+             && !pmCommonLib.OTAHandler.OTAOnly;
+
+    // Ask the driver instead of remembering: a reconnect resets the mode
+    bool sleeping = WiFi.getSleep() != WIFI_PS_NONE;
+    if(want == sleeping)
+        return;
+
+    WiFi.setSleep(want);
+    pmLogging.LogLn(want ? "WiFi modem sleep on" : "WiFi modem sleep off");
 }
 
 // Keeps the RTC in step with internet time: after boot, once a day and on request
