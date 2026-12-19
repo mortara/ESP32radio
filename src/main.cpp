@@ -24,18 +24,21 @@ const int _loopsToCount = 1000;
 
 unsigned long _lastErrorLog = 0;
 
-// Restarts the device if the main loop hangs
-void StartWatchdog()
+// Starting up takes a few seconds. If it hangs (a device on the I2C bus that
+// does not answer, for example), the radio would sit there with "HELLO!" on
+// its display until somebody pulls the plug.
+const uint32_t SetupWatchdogMs = 60000;
+
+// Restarts the device if the main loop task does not come round in time
+void ConfigureWatchdog(uint32_t timeoutMs)
 {
   esp_task_wdt_config_t config = {};
-  config.timeout_ms = Config::LOOP_WATCHDOG_MS;
+  config.timeout_ms = timeoutMs;
   config.idle_core_mask = (1 << 0);
   config.trigger_panic = true;
 
   if(esp_task_wdt_reconfigure(&config) != ESP_OK)
     pmLogging.LogLn("Could not configure the watchdog");
-
-  enableLoopWDT();
 }
 
 void setup()
@@ -45,6 +48,10 @@ void setup()
   Serial.begin(115200);
 
   pmLogging.LogLn("Hello world!");
+
+  // setup() runs in the loop task, which is not fed before the first loop()
+  ConfigureWatchdog(SetupWatchdogMs);
+  enableLoopWDT();
 
   try
   {
@@ -87,7 +94,7 @@ void setup()
   }
 
   _lastLoop = millis();
-  StartWatchdog();
+  ConfigureWatchdog(Config::LOOP_WATCHDOG_MS);
 }
 
 void MeasureLoopTime()
