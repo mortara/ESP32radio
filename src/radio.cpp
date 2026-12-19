@@ -36,7 +36,7 @@ void Radio::netTask()
         // Commands typed into the web console are executed by the main loop
         char ch = pmCommonLib.WebSerial.GetInput();
         Command cmd = CommandFromChar(ch);
-        if(cmd != Command::None)
+        if(cmd != Command::None && !_debugMode)
             UiQueue.Post([this, cmd]() { ExecuteCommand(cmd); });
 
         netTimeSync();
@@ -210,7 +210,9 @@ void Radio::Setup()
     ClockDisplay.StartUp(I2CAddress::CLOCK_DISPLAY);
     ClockDisplay.DisplayText("Starte I2C Bus 2 ...",0);
 
-    _i2cwire = new TwoWire(1);
+    // The second bus of the chip. Wire1 instead of an object of our own, so
+    // that the debug page can be told about it before this setup runs.
+    _i2cwire = &Wire1;
     _i2cwire->begin(Pins::I2C2_SDA, Pins::I2C2_SCL);
 
     _preselectLeds  = new PreselectLeds(_i2cwire, I2CAddress::PRESELECT_LEDS);
@@ -257,6 +259,20 @@ void Radio::Setup()
 
     pmLogging.LogLn("Radio setup complete!");
     setupdone = true;
+}
+
+// Start in debug mode: none of the radio's hardware is set up, only the
+// network runs, so that the debug page of the library can be reached.
+void Radio::SetupDebugMode()
+{
+    _debugMode = true;
+
+    UiQueue.Begin(32);
+    NetQueue.Begin(32);
+
+    startNetTask();
+
+    pmLogging.LogLn("Debug mode: radio is off, see /config/debug.html");
 }
 
 void Radio::ShowPercentage(int value, int max)
@@ -634,6 +650,12 @@ void Radio::Loop()
         delay(20);
         return;
     }
+
+#ifdef PMCOMMONLIB_HAS_DEBUG
+    // The debug page reads devices from here, the task the buses belong to.
+    // It does nothing as long as nobody has the page open.
+    pmCommonLib.Debug.Loop();
+#endif
 
     RotaryEncoder.Loop();
 

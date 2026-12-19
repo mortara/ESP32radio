@@ -138,6 +138,24 @@ straight from disk it runs with demo data, which is handy while changing it.
 It talks to the firmware through `GET /api/state` and `POST /api/cmd`, see
 `include/webui.hpp`. The library's settings pages stay at `/config/`.
 
+## Debug page
+
+`/config/debug.html` (tab "Debug" of the settings pages, needs pmCommonLib 1.2.0 or
+newer) shows every I2C device on both buses with live data, the SPI devices and all
+GPIO pins. The radio registers its hardware for it in `src/debughardware.cpp`. Useful
+to tell the five PCF8574 apart: press a button and watch which bit flips.
+
+- **Normal operation:** the radio plays, the page only looks. The tuner, the BMP180
+  and the VS1053 are not read (their drivers would be disturbed).
+- **Debug mode:** entered with the button on the page, for one start. The radio
+  itself stays off: no display, no buttons, no sound. Speaker relay off, fan on.
+  All devices can be read, outputs and free pins can be set after "Allow writing".
+  Any restart leads back to normal operation.
+
+The DAC of the meters (MCP4728) can sit on either bus and is therefore not
+registered; the page lists it as "not registered" and offers MCP4728 as its type.
+The page is only reachable while the radio gets as far as its web server; there is
+no other way into debug mode.
 ## Rescue mode
 
 Hold clock button 8 while switching the radio on: only WiFi and OTA are started,

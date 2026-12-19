@@ -79,6 +79,9 @@ class Radio
 
         bool setupdone = false;
 
+        // Started in debug mode: the radio's hardware is not set up
+        bool _debugMode = false;
+
         MqttEntities _mqtt;
         static bool setupMQTT();
         void sendMQTTState();
@@ -132,6 +135,10 @@ class Radio
 
     public:
         void Setup();
+
+        // Instead of Setup() when the debug page asked for debug mode
+        void SetupDebugMode();
+
         void Loop();
         void ExecuteCommand(Command cmd);
 

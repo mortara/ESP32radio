@@ -5,6 +5,7 @@
 #include <esp_task_wdt.h>
 #include "radio.hpp"
 #include "pmCommonLib.hpp"
+#include "debughardware.hpp"
 
 // Optional, not in git: see include/secrets.example.h
 #if __has_include("secrets.h")
@@ -62,6 +63,10 @@ void setup()
     pmCommonLib.Security.SetDefaultCredentials("admin", ADMIN_PASSWORD);
 #endif
 
+    // The debug page of the library wants to know what is connected. Before
+    // Setup(), which finds out whether this is a start in debug mode.
+    RegisterDebugHardware();
+
     pmCommonLib.Setup();
     pmCommonLib.MQTTConnector.ConfigureDevice(Config::DEVICE_NAME, Config::MANUFACTURER, Config::MODEL);
 
@@ -83,10 +88,22 @@ void setup()
     if(!otaProtected)
       pmLogging.LogLn("WARNING: no OTA password set, anyone in the network can flash this device (see include/secrets.example.h)");
 
-    _radio.Setup();
+#ifdef PMCOMMONLIB_HAS_DEBUG
+    // Debug mode (entered from the debug page, for one start): the radio
+    // itself stays off, the library owns buses and pins.
+    if(pmCommonLib.Debug.Active())
+    {
+      pmCommonLib.Debug.StartHardware();
+      _radio.SetupDebugMode();
+    }
+    else
+#endif
+    {
+      _radio.Setup();
 
-    if(_radio.OTAOnly)
-      pmCommonLib.OTAHandler.OTAOnly = true;
+      if(_radio.OTAOnly)
+        pmCommonLib.OTAHandler.OTAOnly = true;
+    }
   }
   catch(const std::exception& e)
   {
@@ -131,6 +148,12 @@ void loop()
 
   try
   {
+#ifdef PMCOMMONLIB_HAS_DEBUG
+    // In debug mode the radio's own loop does nothing but hand over work
+    if(pmCommonLib.Debug.Active())
+      pmCommonLib.Debug.Loop();
+#endif
+
     _radio.Loop();
   }
   catch(const std::exception& e)
