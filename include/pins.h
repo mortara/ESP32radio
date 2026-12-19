@@ -73,7 +73,8 @@ namespace Meters
     // make it more exact. Find them with the slider on the debug page.
     constexpr RadioLogic::ScalePoint FREQUENCY_FM_SCALE[] = {
         {8800, FREQUENCY_DAC_START},
-        {9800, 1433},
+        {9350, 1017},
+        {9800, 1453},
         {10800, FREQUENCY_DAC_END},
     };
 }
