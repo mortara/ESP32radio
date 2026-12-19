@@ -144,6 +144,11 @@ void RegisterDebugHardware()
     debug.NamePin(Pins::I2C2_SDA, "I2C Bus 2 SDA");
     debug.NamePin(Pins::I2C2_SCL, "I2C Bus 2 SCL");
 
+    // The module's octal PSRAM hangs on these, whether the firmware uses it
+    // or not. The chip does not report them as reserved.
+    for(int pin = 33; pin <= 37; pin++)
+        debug.NamePin(pin, "PSRAM (Modul)", true);
+
     // Never switched from the page
     debug.NamePin(Pins::SPEAKER_RELAIS, "Lautsprecher-Relais", true);
     debug.NamePin(Pins::FAN, "Lüfter", true);
