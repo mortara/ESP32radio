@@ -134,6 +134,29 @@ void test_scale_to_range(void)
     TEST_ASSERT_EQUAL_INT32(7, ScaleToRange(5, 10, 10, 7, 4095));
 }
 
+void test_scale_along_points(void)
+{
+    // A scale that is not evenly divided: its middle comes early
+    const ScalePoint points[] = {{8800, 0}, {9800, 1400}, {10800, 4000}};
+
+    // On the points
+    TEST_ASSERT_EQUAL_INT32(0, ScaleAlongPoints(8800, points, 3));
+    TEST_ASSERT_EQUAL_INT32(1400, ScaleAlongPoints(9800, points, 3));
+    TEST_ASSERT_EQUAL_INT32(4000, ScaleAlongPoints(10800, points, 3));
+
+    // Straight in between
+    TEST_ASSERT_EQUAL_INT32(700, ScaleAlongPoints(9300, points, 3));
+    TEST_ASSERT_EQUAL_INT32(2700, ScaleAlongPoints(10300, points, 3));
+
+    // Clamped at both ends
+    TEST_ASSERT_EQUAL_INT32(0, ScaleAlongPoints(6400, points, 3));
+    TEST_ASSERT_EQUAL_INT32(4000, ScaleAlongPoints(20000, points, 3));
+
+    // A single point, and none at all
+    TEST_ASSERT_EQUAL_INT32(0, ScaleAlongPoints(9300, points, 1));
+    TEST_ASSERT_EQUAL_INT32(0, ScaleAlongPoints(9300, nullptr, 0));
+}
+
 void test_mcp4728_multi_write(void)
 {
     uint8_t bytes[3];
@@ -837,6 +860,7 @@ int main(int, char **)
     RUN_TEST(test_rds_name_to_utf8);
     RUN_TEST(test_theme_names);
     RUN_TEST(test_scale_to_range);
+    RUN_TEST(test_scale_along_points);
     RUN_TEST(test_mcp4728_multi_write);
     RUN_TEST(test_debug_switch_is_on_while_button_7_is_latched);
     RUN_TEST(test_debug_switch_is_off_if_the_expander_does_not_answer);

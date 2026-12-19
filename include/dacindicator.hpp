@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include "pmCommonLib.hpp"
+#include <radio_logic.h>
 
 #ifndef DACINDICATOR_H
 #define DACINDICATOR_H
@@ -22,13 +23,21 @@ class DACIndicator
         uint16_t _dacStart = 0;
         uint16_t _dacEnd = 4095;
 
+        // Marks of a scale that is not evenly divided, instead of start and end
+        const RadioLogic::ScalePoint *_points = nullptr;
+        size_t _pointCount = 0;
+
         uint16_t _dac = 0;          // what the output was last set to
         bool _written = false;      // ... and whether the chip took it
 
     public:
         void Setup(const char *name, int channel, int32_t minvalue, int32_t maxvalue, int32_t startvalue, uint16_t dacStart, uint16_t dacEnd);
         void SetValue(int32_t val);
+        // Evenly divided scale from min to max
         void SetRange(int32_t min, int32_t max);
+
+        // Scale given by its marks. The points have to stay in memory.
+        void SetScale(const RadioLogic::ScalePoint *points, size_t count);
 
         // Needle to the start of the scale
         void Rest() { SetValue(_min); }

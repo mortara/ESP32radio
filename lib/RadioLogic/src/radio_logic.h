@@ -129,6 +129,30 @@ inline int32_t ScaleToRange(int32_t value, int32_t minimum, int32_t maximum, int
     return outStart + (int32_t)(((int64_t)(value - minimum) * (int64_t)(outEnd - outStart)) / (int64_t)(maximum - minimum));
 }
 
+// One mark of a scale: the value printed there and the output that puts the
+// needle on it
+struct ScalePoint
+{
+    int32_t value;
+    int32_t out;
+};
+
+// For scales that are not evenly divided: straight lines from point to point,
+// clamped at both ends. The points are sorted by rising value.
+inline int32_t ScaleAlongPoints(int32_t value, const ScalePoint *points, size_t count)
+{
+    if (points == nullptr || count == 0)
+        return 0;
+
+    for (size_t i = 1; i < count; i++)
+    {
+        if (value <= points[i].value)
+            return ScaleToRange(value, points[i - 1].value, points[i].value, points[i - 1].out, points[i].out);
+    }
+
+    return points[count - 1].out;
+}
+
 // ---- MCP4728: 4 channel 12 bit DAC that drives the analog meters ----------
 
 static const uint16_t Mcp4728MaxValue = 4095;

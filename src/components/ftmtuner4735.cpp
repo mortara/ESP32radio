@@ -817,7 +817,7 @@ void FMTuner4735::setDialRange()
     switch(b.bandType)
     {
         case FM_BAND_TYPE:
-            FrequencyIndicator.SetRange(DialFmMin, DialFmMax);
+            FrequencyIndicator.SetScale(Meters::FREQUENCY_FM_SCALE, sizeof(Meters::FREQUENCY_FM_SCALE) / sizeof(Meters::FREQUENCY_FM_SCALE[0]));
             break;
         case MW_BAND_TYPE:
             FrequencyIndicator.SetRange(DialMwMin, DialMwMax);

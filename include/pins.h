@@ -4,6 +4,7 @@
 #define PINS_H
 
 #include <Arduino.h>
+#include <radio_logic.h>
 
 namespace Pins
 {
@@ -66,6 +67,15 @@ namespace Meters
     constexpr uint16_t TUNING_DAC_END = 4095;     // "+" end
     constexpr uint16_t FREQUENCY_DAC_START = 0;
     constexpr uint16_t FREQUENCY_DAC_END = 4095;
+
+    // The FM scale is not evenly divided: the marks (in 10 kHz) and the DAC
+    // values that put the needle on them, read on the real meter. More marks
+    // make it more exact. Find them with the slider on the debug page.
+    constexpr RadioLogic::ScalePoint FREQUENCY_FM_SCALE[] = {
+        {8800, FREQUENCY_DAC_START},
+        {9800, 1433},
+        {10800, FREQUENCY_DAC_END},
+    };
 }
 
 namespace I2CAddress

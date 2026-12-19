@@ -100,10 +100,9 @@ class FMTuner4735 : public Player
         static const unsigned long SignalPollMs = 300UL;
 
         // The scales printed on the frequency meter, where they differ from
-        // the limits of the band (LW and MW in kHz, FM in 10 kHz)
+        // the limits of the band (in kHz). FM: Meters::FREQUENCY_FM_SCALE
         static const uint16_t DialLwMin = 150, DialLwMax = 350;
         static const uint16_t DialMwMin = 540, DialMwMax = 1600;
-        static const uint16_t DialFmMin = 8800, DialFmMax = 10800;
 
         Si4735Chip *_radio = nullptr;
         bool _active = false;       // tuner chip found

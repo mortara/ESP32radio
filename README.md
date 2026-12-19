@@ -87,7 +87,8 @@ The tuning meter has its zero in the middle of the scale and needs both polariti
 It is therefore connected between VC and VD, not to ground; neither of its terminals
 may touch ground or the chassis.
 
-Trim them with `Meters::*_DAC_START` / `*_DAC_END` in `include/pins.h`. The command
+Trim them with `Meters::*_DAC_START` / `*_DAC_END` in `include/pins.h`. The FM
+scale is not evenly divided, `Meters::FREQUENCY_FM_SCALE` holds single marks of it. The command
 `m` holds all three at the start, the middle and the end of their scales for that.
 
 # I2C devices

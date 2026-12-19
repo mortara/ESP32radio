@@ -29,8 +29,13 @@ void DACIndicator::Setup(const char *name, int channel, int32_t minvalue, int32_
 
 void DACIndicator::Update()
 {
-    int32_t dac = s_testStep >= 0 ? RadioLogic::ScaleToRange(s_testStep, 0, 2, _dacStart, _dacEnd)
-                                  : RadioLogic::ScaleToRange(_current, _min, _max, _dacStart, _dacEnd);
+    int32_t dac;
+    if(s_testStep >= 0)
+        dac = RadioLogic::ScaleToRange(s_testStep, 0, 2, _dacStart, _dacEnd);
+    else if(_points != nullptr)
+        dac = RadioLogic::ScaleAlongPoints(_current, _points, _pointCount);
+    else
+        dac = RadioLogic::ScaleToRange(_current, _min, _max, _dacStart, _dacEnd);
 
     if(_written && dac == _dac)
         return;
@@ -51,6 +56,19 @@ void DACIndicator::SetRange(int32_t min, int32_t max)
 {
     _max = max;
     _min = min;
+    _points = nullptr;
+    Update();
+}
+
+void DACIndicator::SetScale(const RadioLogic::ScalePoint *points, size_t count)
+{
+    if(points == nullptr || count == 0)
+        return;
+
+    _points = points;
+    _pointCount = count;
+    _min = points[0].value;
+    _max = points[count - 1].value;
     Update();
 }
 
