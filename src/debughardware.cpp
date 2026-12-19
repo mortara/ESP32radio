@@ -133,8 +133,12 @@ void RegisterDebugHardware()
 
     // The radio finds the DAC on either bus (see SetupMeters), it is wired to
     // bus 2. Moved to bus 1 it shows up there as "not registered".
+    const char *meters[4] = {"unbenutzt", "unbenutzt", "unbenutzt", "unbenutzt"};
+    meters[Meters::SIGNAL_CHANNEL] = "Signal";
+    meters[Meters::FREQUENCY_CHANNEL] = "Frequenz";
+    meters[Meters::TUNING_CHANNEL] = "Abstimmung";
     debug.AddI2CDevice(bus2, I2CAddress::METER_DAC, "MCP4728",
-                       "Zeigerinstrumente", {"Signal", "Abstimmung", "Frequenz", "unbenutzt"});
+                       "Zeigerinstrumente", {meters[0], meters[1], meters[2], meters[3]});
 
     // ---- SPI
 

@@ -79,8 +79,8 @@ either bus), each through a small circuit that scales 0 V..supply voltage to the
 Output | Meter     | Shows
 -------|-----------|------
 VA     | signal    | field strength of the station (tuner), WiFi level (internet radio)
-VB     | tuning    | FM: how far the dial is off the station, in the middle when tuned exactly
-VC     | frequency | position in the band, following the printed scales
+VB     | frequency | position in the band, following the printed scales
+VC     | tuning    | FM: how far the dial is off the station, in the middle when tuned exactly
 
 Trim them with `Meters::*_DAC_START` / `*_DAC_END` in `include/pins.h`. The command
 `m` holds all three at the start, the middle and the end of their scales for that.
