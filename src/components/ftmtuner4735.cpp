@@ -555,6 +555,15 @@ void FMTuner4735::scanLoop(unsigned long now)
     readSignal();
     _lastSignalUpdate = now;
 
+    // A burst of noise can pass the first measurement. What is not a
+    // station any more after listening does not go into the catalogue.
+    if(fm ? (_rssi < FmSeekRssi || _snr < FmSeekSnr) : (_rssi < AmSeekRssi || _snr < AmSeekSnr))
+    {
+        _radio->setAudioMute(true);
+        scanNext();
+        return;
+    }
+
     RadioLogic::CatalogEntry entry;
     entry.freq = currentFrequency;
     entry.rssi = _rssi;
