@@ -7,4 +7,13 @@
 // that has no debug page.
 void RegisterDebugHardware();
 
+// Clock button 7 latches. While it is in, the radio runs in debug mode, also
+// across restarts. SetupDebugSwitch() looks at it once (before
+// pmCommonLib.Setup(), after RegisterDebugHardware()); WatchDebugSwitch()
+// belongs into the main loop and restarts the radio about a second after the
+// button changed, in both directions. If the expander does not answer, the
+// button counts as released. Button 8 (rescue mode) wins over button 7.
+void SetupDebugSwitch();
+void WatchDebugSwitch();
+
 #endif

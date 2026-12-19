@@ -147,19 +147,21 @@ to tell the five PCF8574 apart: press a button and watch which bit flips.
 
 - **Normal operation:** the radio plays, the page only looks. The tuner, the BMP180
   and the VS1053 are not read (their drivers would be disturbed).
-- **Debug mode:** entered with the button on the page, for one start. The radio
+- **Debug mode:** entered with the button on the page, for one start, or with
+  clock button 7, which latches: the radio restarts about a second after the
+  button changed and stays in debug mode as long as it is in. The radio
   itself stays off: no display, no buttons, no sound. Speaker relay off, fan on.
   All devices can be read, outputs and free pins can be set after "Allow writing".
-  Any restart leads back to normal operation.
+  Any restart leads back to normal operation, unless button 7 is latched.
 
 The DAC of the meters (MCP4728) can sit on either bus and is therefore not
 registered; the page lists it as "not registered" and offers MCP4728 as its type.
-The page is only reachable while the radio gets as far as its web server; there is
-no other way into debug mode.
+The page is only reachable while the radio gets as far as its web server.
+
 ## Rescue mode
 
 Hold clock button 8 while switching the radio on: only WiFi and OTA are started,
-so a broken firmware can be replaced over the air.
+so a broken firmware can be replaced over the air. Button 8 wins over button 7.
 
 ## Tests
 

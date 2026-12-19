@@ -67,6 +67,9 @@ void setup()
     // Setup(), which finds out whether this is a start in debug mode.
     RegisterDebugHardware();
 
+    // Clock button 7 latched: this start is a start in debug mode
+    SetupDebugSwitch();
+
     pmCommonLib.Setup();
     pmCommonLib.MQTTConnector.ConfigureDevice(Config::DEVICE_NAME, Config::MANUFACTURER, Config::MODEL);
 
@@ -89,7 +92,8 @@ void setup()
       pmLogging.LogLn("WARNING: no OTA password set, anyone in the network can flash this device (see include/secrets.example.h)");
 
 #ifdef PMCOMMONLIB_HAS_DEBUG
-    // Debug mode (entered from the debug page, for one start): the radio
+    // Debug mode (from the debug page for one start, or as long as clock
+    // button 7 is latched): the radio
     // itself stays off, the library owns buses and pins.
     if(pmCommonLib.Debug.Active())
     {
@@ -148,6 +152,9 @@ void loop()
 
   try
   {
+    // Restarts the radio when clock button 7 changed its position
+    WatchDebugSwitch();
+
 #ifdef PMCOMMONLIB_HAS_DEBUG
     // In debug mode the radio's own loop does nothing but hand over work
     if(pmCommonLib.Debug.Active())

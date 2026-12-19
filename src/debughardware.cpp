@@ -4,6 +4,7 @@
 #include "pmCommonLib.hpp"
 #include "pins.h"
 #include "debughardware.hpp"
+#include <radio_logic.h>
 
 #ifdef PMCOMMONLIB_HAS_DEBUG
 
@@ -106,7 +107,7 @@ void RegisterDebugHardware()
 
     debug.AddI2CDevice(bus1, 0x11, "Si47xx", "Tuner", {}, prepareTuner);
     debug.AddI2CDevice(bus1, I2CAddress::CLOCK_BUTTONS, "PCF8574", "Uhrentasten (0 = gedrückt)",
-                       {"Taste 1", "Taste 2", "Taste 3", "Taste 4", "Taste 5", "Taste 6", "Taste 7", "Taste 8"});
+                       {"Taste 1", "Taste 2", "Taste 3", "Taste 4", "Taste 5", "Taste 6", "Taste 7 (Debug-Modus)", "Taste 8 (Rettungsmodus)"});
     debug.AddI2CDevice(bus1, I2CAddress::CLOCK_DISPLAY, "PCF8574", "Uhren-Display (LCD)");
     debug.AddI2CDevice(bus1, I2CAddress::POWER_SENSOR, "INA219", "Leistungsmessung");
     debug.AddI2CDevice(bus1, 0x68, "DS3231", "Uhr (RTC)");
@@ -174,9 +175,100 @@ void RegisterDebugHardware()
     debug.NamePin(Pins::ROTARY_SWITCH, "Drehgeber Taster", true);
 }
 
+// --- Debug switch: clock button 7 latches and chooses debug mode -------------
+
+namespace
+{
+    // How long the button has to stay in its new position before the radio restarts
+    const uint32_t SwitchHoldMs = 1000;
+    const uint32_t SwitchPollMs = 250;
+
+    RadioLogic::ModeSwitch *_modeSwitch = nullptr;
+    uint32_t _lastSwitchPoll = 0;
+
+    // Port of the clock button expander, read without its driver: this runs
+    // before anything of the radio is set up, and next to the debug page.
+    bool readClockButtonPort(uint8_t &port)
+    {
+        if(Wire.requestFrom((uint8_t)I2CAddress::CLOCK_BUTTONS, (uint8_t)1) != 1)
+            return false;
+
+        port = Wire.read();
+        return true;
+    }
+
+    bool debugSwitchOn(bool &readOk)
+    {
+        uint8_t port = 0xFF;
+        readOk = readClockButtonPort(port);
+        return RadioLogic::DebugSwitchOn(readOk, port);
+    }
+}
+
+void SetupDebugSwitch()
+{
+    Wire.begin(Pins::I2C1_SDA, Pins::I2C1_SCL, Config::I2C1_FREQUENCY);
+
+    // All pins of the expander are button inputs. Somebody may have set one
+    // low on the debug page before the restart; that would read as "pressed".
+    Wire.beginTransmission((uint8_t)I2CAddress::CLOCK_BUTTONS);
+    Wire.write(0xFF);
+    Wire.endTransmission();
+
+    // Two looks, so that a button on its way does not decide the start
+    bool firstOk = false, secondOk = false;
+    bool first = debugSwitchOn(firstOk);
+    delay(30);
+    bool second = debugSwitchOn(secondOk);
+
+    bool on = first && second;
+    if(on)
+    {
+        pmLogging.LogLn("Clock button 7 is latched: debug mode");
+        pmCommonLib.Debug.ForceDebugMode("clock button 7");
+    }
+
+    _modeSwitch = new RadioLogic::ModeSwitch(on, SwitchHoldMs);
+    _lastSwitchPoll = millis();
+}
+
+void WatchDebugSwitch()
+{
+    if(_modeSwitch == nullptr)
+        return;
+
+    uint32_t now = millis();
+    if(now - _lastSwitchPoll < SwitchPollMs)
+        return;
+    _lastSwitchPoll = now;
+
+    // Rescue mode and a running firmware update are never interrupted
+    if(pmCommonLib.OTAHandler.OTAOnly)
+        return;
+
+    bool readOk = false;
+    bool on = debugSwitchOn(readOk);
+
+    if(!_modeSwitch->Update(readOk, on, now))
+        return;
+
+    pmLogging.LogLn(on ? "Clock button 7 latched: restarting in debug mode"
+                       : "Clock button 7 released: restarting in normal operation");
+    delay(100);
+    ESP.restart();
+}
+
 #else
 
 void RegisterDebugHardware()
+{
+}
+
+void SetupDebugSwitch()
+{
+}
+
+void WatchDebugSwitch()
 {
 }
 
