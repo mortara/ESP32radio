@@ -22,10 +22,7 @@ namespace
         // All three chip selects idle before the bus starts
         const int selects[] = {Pins::VS1053_MP3_CS, Pins::VS1053_XDCS, Pins::VS1053_SD_CS};
         for(int pin : selects)
-        {
-            digitalWrite(pin, HIGH);
-            pinMode(pin, OUTPUT);
-        }
+            pmDebugClass::DriveOutput(pin, true);
 
         pinMode(Pins::VS1053_DREQ, INPUT);
         SPI.begin(Pins::VS1053_CLK, Pins::VS1053_MISO, Pins::VS1053_MOSI);
@@ -86,13 +83,11 @@ namespace
     // With the radio switched off nobody looks after these two
     void safeState()
     {
-        // Speaker relay off. Level first, so it does not click (see Speaker).
-        digitalWrite(Pins::SPEAKER_RELAIS, HIGH);
-        pinMode(Pins::SPEAKER_RELAIS, OUTPUT);
+        // Speaker relay off (it switches on with a low level)
+        pmDebugClass::DriveOutput(Pins::SPEAKER_RELAIS, true);
 
         // Nobody watches the temperature of the rectifier: fan on
-        pinMode(Pins::FAN, OUTPUT);
-        digitalWrite(Pins::FAN, HIGH);
+        pmDebugClass::DriveOutput(Pins::FAN, true);
     }
 }
 
@@ -100,6 +95,8 @@ void RegisterDebugHardware()
 {
     auto &debug = pmCommonLib.Debug;
 
+    // main.cpp checks Debug.Active() and leaves the radio off then
+    debug.EnableDebugMode();
     debug.SetSafeState(safeState);
 
     // ---- I2C. Pin labels of the port expanders start with P0.
@@ -159,15 +156,17 @@ void RegisterDebugHardware()
     debug.NamePin(Pins::VS1053_MP3_CS, "VS1053 CS");
     debug.NamePin(Pins::VS1053_DREQ, "VS1053 DREQ");
 
-    debug.NamePin(Pins::SI4735_RESET, "Tuner Reset");
+    // Belongs to the tuner: not switched by hand
+    debug.NamePin(Pins::SI4735_RESET, "Tuner Reset", true);
 
     debug.NamePin(Pins::FREQ_DISPLAY_CLOCK, "Frequenzanzeige CLK");
     debug.NamePin(Pins::FREQ_DISPLAY_DATA, "Frequenzanzeige DATA");
     debug.NamePin(Pins::FREQ_DISPLAY_CS, "Frequenzanzeige CS");
 
-    debug.NamePin(Pins::ROTARY_CW, "Drehgeber CW");
-    debug.NamePin(Pins::ROTARY_CCW, "Drehgeber CCW");
-    debug.NamePin(Pins::ROTARY_SWITCH, "Drehgeber Taster");
+    // Contacts to ground: as outputs driven high they would be shorted
+    debug.NamePin(Pins::ROTARY_CW, "Drehgeber CW", true);
+    debug.NamePin(Pins::ROTARY_CCW, "Drehgeber CCW", true);
+    debug.NamePin(Pins::ROTARY_SWITCH, "Drehgeber Taster", true);
 }
 
 #else
