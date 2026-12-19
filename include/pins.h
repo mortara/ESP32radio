@@ -46,13 +46,13 @@ namespace Pins
 namespace Meters
 {
     // Output of the MCP4728: 0 = VA, 1 = VB, 2 = VC, 3 = VD
-    constexpr int TUNING_CHANNEL = 0;      // middle meter
-    constexpr int FREQUENCY_CHANNEL = 1;   // right meter
-    constexpr int SIGNAL_CHANNEL = 2;      // left meter
+    constexpr int FREQUENCY_CHANNEL = 0;   // right meter
+    constexpr int SIGNAL_CHANNEL = 1;      // left meter
+    constexpr int TUNING_CHANNEL = 2;      // middle meter
 
     // The tuning meter has its zero in the middle and needs both polarities.
-    // It is connected between VA and VD instead of VA and ground: VD stays at
-    // half the supply voltage, so VA can go above and below it.
+    // It is connected between VC and VD instead of VC and ground: VD stays at
+    // half the supply voltage, so VC can go above and below it.
     constexpr int TUNING_ZERO_CHANNEL = 3;
     constexpr uint16_t TUNING_DAC_ZERO = 2048;
 

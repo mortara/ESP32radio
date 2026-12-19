@@ -78,13 +78,13 @@ either bus), each through a small circuit that scales 0 V..supply voltage to the
 
 Output | Meter     | Shows
 -------|-----------|------
-VA     | tuning (middle)   | FM: how far the dial is off the station, in the middle when tuned exactly
-VB     | frequency (right) | position in the band, following the printed scales
-VC     | signal (left)     | field strength of the station (tuner), WiFi level (internet radio)
+VA     | frequency (right) | position in the band, following the printed scales
+VB     | signal (left)     | field strength of the station (tuner), WiFi level (internet radio)
+VC     | tuning (middle)   | FM: how far the dial is off the station, in the middle when tuned exactly
 VD     | tuning, other end | always half the supply voltage
 
 The tuning meter has its zero in the middle of the scale and needs both polarities.
-It is therefore connected between VA and VD, not to ground; neither of its terminals
+It is therefore connected between VC and VD, not to ground; neither of its terminals
 may touch ground or the chassis.
 
 Trim them with `Meters::*_DAC_START` / `*_DAC_END` in `include/pins.h`. The command
