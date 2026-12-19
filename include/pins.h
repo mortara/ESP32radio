@@ -46,9 +46,9 @@ namespace Pins
 namespace Meters
 {
     // Output of the MCP4728: 0 = VA, 1 = VB, 2 = VC, 3 = VD (unused)
-    constexpr int SIGNAL_CHANNEL = 0;
-    constexpr int FREQUENCY_CHANNEL = 1;
-    constexpr int TUNING_CHANNEL = 2;
+    constexpr int TUNING_CHANNEL = 0;      // middle meter
+    constexpr int FREQUENCY_CHANNEL = 1;   // right meter
+    constexpr int SIGNAL_CHANNEL = 2;      // left meter
 
     // Trimming: the DAC values (0..4095 = 0 V..supply voltage) that put the
     // needle on the start and on the end of the scale. Command 'm' holds all
