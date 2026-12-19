@@ -272,6 +272,16 @@ void Radio::SetupDebugMode()
 
     startNetTask();
 
+    // Both displays keep what they showed before the restart, as if a station
+    // was playing. Say what is going on, once; after that they are left alone.
+    // The frequency display draws in its Loop(), see Radio::Loop().
+    _freq_display = new FrequencyDisplay();
+    _freq_display->DisplayText("DEBUG", 0);
+
+    ClockDisplay.StartUp(I2CAddress::CLOCK_DISPLAY);
+    ClockDisplay.DisplayText("Debug-Modus", 0);
+    ClockDisplay.DisplayText("Radio ist aus", 1);
+
     pmLogging.LogLn("Debug mode: radio is off, see /config/debug.html");
 }
 
@@ -618,6 +628,10 @@ void Radio::Loop()
 {
     // Work handed over by the other tasks
     UiQueue.Drain();
+
+    // Draws "DEBUG" once, then has nothing to do
+    if(_debugMode && _freq_display != nullptr)
+        _freq_display->Loop();
 
     if(!setupdone || OTAOnly)
     {

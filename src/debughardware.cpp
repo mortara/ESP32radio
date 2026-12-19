@@ -109,6 +109,11 @@ void RegisterDebugHardware()
     debug.AddI2CDevice(bus1, I2CAddress::CLOCK_BUTTONS, "PCF8574", "Uhrentasten (0 = gedrückt)",
                        {"Taste 1", "Taste 2", "Taste 3", "Taste 4", "Taste 5", "Taste 6", "Taste 7 (Debug-Modus)", "Taste 8 (Rettungsmodus)"});
     debug.AddI2CDevice(bus1, I2CAddress::CLOCK_DISPLAY, "PCF8574", "Uhren-Display (LCD)");
+
+    // On the board of the RTC, not used by the radio. The EEPROM answers on
+    // two addresses: its memory and its serial number.
+    debug.AddI2CDevice(bus1, 0x57, "AT24C32", "EEPROM auf der Uhren-Platine (unbenutzt)");
+    debug.AddI2CDevice(bus1, 0x5F, "AT24CS32", "Seriennummer des EEPROM (unbenutzt)");
     debug.AddI2CDevice(bus1, I2CAddress::POWER_SENSOR, "INA219", "Leistungsmessung");
     debug.AddI2CDevice(bus1, 0x68, "DS3231", "Uhr (RTC)");
     debug.AddI2CDevice(bus1, I2CAddress::TEMPERATURE_SENSOR, "BMP180", "Temperatur Gleichrichter");

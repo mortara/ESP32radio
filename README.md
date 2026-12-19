@@ -150,7 +150,7 @@ to tell the five PCF8574 apart: press a button and watch which bit flips.
 - **Debug mode:** entered with the button on the page, for one start, or with
   clock button 7, which latches: the radio restarts about a second after the
   button changed and stays in debug mode as long as it is in. The radio
-  itself stays off: no display, no buttons, no sound. Speaker relay off, fan on.
+  itself stays off: no buttons, no sound, the displays only say "DEBUG". Speaker relay off, fan on.
   All devices can be read, outputs and free pins can be set after "Allow writing".
   Any restart leads back to normal operation, unless button 7 is latched.
 
