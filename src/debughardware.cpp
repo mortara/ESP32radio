@@ -124,15 +124,17 @@ void RegisterDebugHardware()
                        {"Speichern", "Schritt -", "Sprung -", "Suche -", "Stopp", "Suche +", "Sprung +", "Schritt +"});
     debug.AddI2CDevice(bus2, I2CAddress::PRESELECT_BUTTONS, "PCF8574", "Stationstasten (0 = gedrückt)",
                        {"Station 1", "Station 2", "Station 3", "Station 4", "Station 5", "Station 6", "Station 7", "Station 8"});
-    debug.AddI2CDevice(bus2, I2CAddress::CHANNEL_RELAIS, "PCF8574", "Kanalrelais",
+    debug.AddI2CDevice(bus2, I2CAddress::CHANNEL_RELAIS, "PCF8574", "Kanalrelais (0 = an)",
                        {"Kanal 1", "Kanal 1", "Kanal 2", "Kanal 2", "Kanal 3", "Kanal 3", "Kanal 4", "Kanal 4"});
+    debug.SetOutputs(bus2, I2CAddress::PRESELECT_LEDS, 0xFF);
+    debug.SetOutputs(bus2, I2CAddress::CHANNEL_RELAIS, 0xFF);
     debug.AddI2CDevice(bus2, I2CAddress::CHANNEL_BUTTONS, "PCF8574", "Kanaltasten (0 = gedrückt)",
                        {"Kanal 1", "Kanal 2", "Kanal 3", "Kanal 4", "Kanal 5", "Kanal 6", "Kanal 7", "Kanal 8"});
 
     // The radio finds the DAC on either bus (see SetupMeters), it is wired to
     // bus 2. Moved to bus 1 it shows up there as "not registered".
     debug.AddI2CDevice(bus2, I2CAddress::METER_DAC, "MCP4728",
-                       "Zeigerinstrumente (A Signal, B Abstimmung, C Frequenz)");
+                       "Zeigerinstrumente", {"Signal", "Abstimmung", "Frequenz", "unbenutzt"});
 
     // ---- SPI
 

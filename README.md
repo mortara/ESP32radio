@@ -151,7 +151,8 @@ to tell the five PCF8574 apart: press a button and watch which bit flips.
   clock button 7, which latches: the radio restarts about a second after the
   button changed and stays in debug mode as long as it is in. The radio
   itself stays off: no buttons, no sound, the displays only say "DEBUG". Speaker relay off, fan on.
-  All devices can be read, outputs and free pins can be set after "Allow writing".
+  All devices can be read. After "Allow writing" the station LEDs, the channel relays
+  (click a pin), the meters (sliders) and free GPIO pins can be set; buttons cannot.
   Any restart leads back to normal operation, unless button 7 is latched.
 
 The DAC of the meters (MCP4728) is registered on bus 2. On bus 1 it works as well,
