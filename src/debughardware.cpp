@@ -71,6 +71,22 @@ namespace
         return true;
     }
 
+    // The tuning meter sits between two outputs of the DAC. Both to the
+    // middle, so that the needle rests and its slider starts from zero.
+    void prepareMeters()
+    {
+        const int channels[] = {Meters::TUNING_ZERO_CHANNEL, Meters::TUNING_CHANNEL};
+        for(int channel : channels)
+        {
+            uint8_t bytes[3];
+            RadioLogic::Mcp4728MultiWrite((uint8_t)channel, Meters::TUNING_DAC_ZERO, bytes);
+
+            Wire1.beginTransmission(I2CAddress::METER_DAC);
+            Wire1.write(bytes, sizeof(bytes));
+            Wire1.endTransmission();
+        }
+    }
+
     // The tuner answers only after a reset released it
     void prepareTuner()
     {
@@ -137,8 +153,9 @@ void RegisterDebugHardware()
     meters[Meters::SIGNAL_CHANNEL] = "Signal, links";
     meters[Meters::FREQUENCY_CHANNEL] = "Frequenz, rechts";
     meters[Meters::TUNING_CHANNEL] = "Abstimmung, Mitte";
+    meters[Meters::TUNING_ZERO_CHANNEL] = "Nullpunkt Abstimmung";
     debug.AddI2CDevice(bus2, I2CAddress::METER_DAC, "MCP4728",
-                       "Zeigerinstrumente", {meters[0], meters[1], meters[2], meters[3]});
+                       "Zeigerinstrumente", {meters[0], meters[1], meters[2], meters[3]}, prepareMeters);
 
     // ---- SPI
 

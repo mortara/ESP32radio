@@ -45,10 +45,16 @@ namespace Pins
 // may be on either I2C bus, it is searched on both.
 namespace Meters
 {
-    // Output of the MCP4728: 0 = VA, 1 = VB, 2 = VC, 3 = VD (unused)
+    // Output of the MCP4728: 0 = VA, 1 = VB, 2 = VC, 3 = VD
     constexpr int TUNING_CHANNEL = 0;      // middle meter
     constexpr int FREQUENCY_CHANNEL = 1;   // right meter
     constexpr int SIGNAL_CHANNEL = 2;      // left meter
+
+    // The tuning meter has its zero in the middle and needs both polarities.
+    // It is connected between VA and VD instead of VA and ground: VD stays at
+    // half the supply voltage, so VA can go above and below it.
+    constexpr int TUNING_ZERO_CHANNEL = 3;
+    constexpr uint16_t TUNING_DAC_ZERO = 2048;
 
     // Trimming: the DAC values (0..4095 = 0 V..supply voltage) that put the
     // needle on the start and on the end of the scale. Command 'm' holds all

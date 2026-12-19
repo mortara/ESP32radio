@@ -81,6 +81,11 @@ Output | Meter     | Shows
 VA     | tuning (middle)   | FM: how far the dial is off the station, in the middle when tuned exactly
 VB     | frequency (right) | position in the band, following the printed scales
 VC     | signal (left)     | field strength of the station (tuner), WiFi level (internet radio)
+VD     | tuning, other end | always half the supply voltage
+
+The tuning meter has its zero in the middle of the scale and needs both polarities.
+It is therefore connected between VA and VD, not to ground; neither of its terminals
+may touch ground or the chassis.
 
 Trim them with `Meters::*_DAC_START` / `*_DAC_END` in `include/pins.h`. The command
 `m` holds all three at the start, the middle and the end of their scales for that.

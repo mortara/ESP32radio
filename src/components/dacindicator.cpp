@@ -10,6 +10,9 @@ namespace
     int8_t s_testStep = -1;
 }
 
+// The other end of the tuning meter. Not a meter itself, always the same value.
+static DACIndicator s_tuningZero;
+
 void DACIndicator::Setup(const char *name, int channel, int32_t minvalue, int32_t maxvalue, int32_t startvalue, uint16_t dacStart, uint16_t dacEnd)
 {
     _name = name;
@@ -71,6 +74,7 @@ void SetupMeters(TwoWire *bus1, TwoWire *bus2)
 
     SignalIndicator.Setup("Signal", Meters::SIGNAL_CHANNEL, 0, 5, 0, Meters::SIGNAL_DAC_START, Meters::SIGNAL_DAC_END);
     // Centre zero: the needle rests in the middle of the scale
+    s_tuningZero.Setup("Tuning zero", Meters::TUNING_ZERO_CHANNEL, 0, 1, 0, Meters::TUNING_DAC_ZERO, Meters::TUNING_DAC_ZERO);
     TuningIndicator.Setup("Tuning", Meters::TUNING_CHANNEL, -1, 1, 0, Meters::TUNING_DAC_START, Meters::TUNING_DAC_END);
     FrequencyIndicator.Setup("Frequency", Meters::FREQUENCY_CHANNEL, 8800, 10800, 8800, Meters::FREQUENCY_DAC_START, Meters::FREQUENCY_DAC_END);
 }
@@ -86,6 +90,7 @@ void MeterTestNext()
     else
         pmLogging.LogLn("Meter test off");
 
+    s_tuningZero.Update();
     SignalIndicator.Update();
     TuningIndicator.Update();
     FrequencyIndicator.Update();
@@ -98,5 +103,6 @@ void DisplayMeterInfo()
 
     SignalIndicator.DisplayInfo();
     TuningIndicator.DisplayInfo();
+    s_tuningZero.DisplayInfo();
     FrequencyIndicator.DisplayInfo();
 }
