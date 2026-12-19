@@ -4,6 +4,9 @@
 //   GET  /api/state   everything the page shows, as JSON
 //   POST /api/cmd     c=<command character>  or  a=<action>&v=<value>
 //
+// Both pages come with a cookie "theme" that names the design, so that they
+// are drawn in it from the start. a=theme&v=<name> changes it.
+//
 //   GET  /stations           the stations page (web/stations.html)
 //   GET  /api/stations       all preset lists: {"inet":[{name,url}],"bands":[{id,input,fm,min,max,presets}]}
 //   POST /api/stations-save  list=<inet|band name>&data=<JSON array, one entry per preset>
@@ -32,6 +35,13 @@ namespace WebUi
 
     // Main loop: the preset lists as JSON text, whenever they have changed
     void PublishStations(String &&json);
+
+    // The design of the pages: "classic", "modern" or "rs555". It is stored
+    // in the radio, so every browser shows the same one.
+    const char *Theme();
+
+    // Main loop: chooses and stores the design. False for an unknown name.
+    bool SetTheme(const String &name);
 }
 
 #endif

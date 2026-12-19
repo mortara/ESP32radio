@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stationen</title>
 <link rel="icon" href="data:,">
+<script>
+/* The design, before anything is drawn. It is chosen on the radio's page. */
+(function(){var m=/(?:^|; )theme=(\w+)/.exec(document.cookie),t=m&&m[1];
+try{t=t||localStorage.getItem("theme")}catch(e){}
+document.documentElement.dataset.theme=/^(modern|rs555)$/.test(t||"")?t:"classic"})();
+</script>
 <style>
 :root{
   --ink:#e9dfc8; --paper:#221c18; --well:#15110f; --line:#3b322b; --line-hi:#57493e;
@@ -84,6 +90,44 @@ button:disabled{opacity:.3;cursor:default}
   .rows.freq li{grid-template-columns:26px minmax(0,110px) 36px auto}
   .rows.freq li .tools{grid-row:auto;grid-column:auto}
   .tabs button{padding:8px 10px}
+}
+
+/* ---------- the other designs, as on the radio's page ---------- */
+html[data-theme=modern]{
+  --ink:#eef0f4;--paper:#171a21;--well:#222630;--line:#2b303b;--line-hi:#3a4150;--lamp:#3ddc97;--vfd:#3ddc97;--needle:#ff7a6b;--room:#0e1014;--on:#04140c;
+  --face-font:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;--vfd-font:var(--face-font);
+  background:var(--room);
+  @media (prefers-color-scheme:light){
+    --ink:#14171c;--paper:#fff;--well:#f2f3f6;--line:#dde1e8;--line-hi:#c5cbd6;--lamp:#0a7d50;--vfd:#0a7d50;--needle:#c2321f;--room:#f2f3f6;--on:#fff;
+  }
+  body{background:var(--room)}
+  input[type=text]:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible{outline-color:var(--lamp)}
+  .sheet{max-width:880px;border-radius:16px}
+  .head h1{font-size:20px;font-weight:650;letter-spacing:0;text-transform:none;color:var(--ink)}
+  .head a{border:0}
+  .tabs button{border-radius:8px;font-size:13px;letter-spacing:0;text-transform:none}
+  .tabs button[aria-selected=true]{background:var(--vfd);color:var(--on)}
+  input[type=text],select,.tools button,.btn,.hits li{border-radius:8px}
+  .find h2{font-size:14px;letter-spacing:0;text-transform:none;color:var(--ink)}
+  .err,.msg.bad{color:var(--needle)}
+  .btn.main,.btn.main:hover:not(:disabled){background:var(--lamp);border-color:var(--lamp);color:var(--on)}
+}
+html[data-theme=rs555]{
+  --ink:#2f3130;--paper:#cfcfca;--well:#e8e8e3;--line:#a3a39e;--line-hi:#8a8a85;--lamp:#1d1f1e;--vfd:#0a6b47;--needle:#b3261a;--room:#0d0e0e;
+  --pill:linear-gradient(180deg,#4c4c4c 0,#1d1d1d 16%,#060606 100%);
+  background:var(--room);
+  body{background:radial-gradient(120% 70% at 50% 0,#2b2d2c 0,var(--room) 70%)}
+  .sheet{border-color:#fff #999 #777;
+    background:repeating-linear-gradient(0deg,rgba(255,255,255,.1) 0 1px,rgba(0,0,0,.03) 1px 2px),linear-gradient(180deg,#deded9 0,#c9c9c4 50%,#b9b9b4 100%)}
+  .head h1{font:italic 900 20px/1 "Arial Black","Helvetica Neue",Arial,sans-serif;letter-spacing:.03em;text-transform:none}
+  .head a{text-transform:lowercase}
+  .find h2{font-size:17px;font-weight:300;letter-spacing:.05em;text-transform:lowercase}
+  .tabs button,.tools button,.btn{background:var(--pill);border-color:#000;border-radius:10px;color:#d0d0cb;
+    box-shadow:0 2px 4px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.25)}
+  .tabs button{font-weight:400;letter-spacing:.05em;text-transform:lowercase}
+  .tabs button:hover,.tools button:hover:not(:disabled),.btn:hover:not(:disabled){border-color:#000;color:#fff}
+  .tabs button[aria-selected=true],.btn.main{border-color:#000;color:#aaffdc}
+  .err,.msg.bad{color:var(--needle)}
 }
 </style>
 </head>
@@ -378,6 +422,8 @@ function pollState(){
   if(demo&&scanState().state==="running")return;
   if(demo){player=cur==="inet"?{type:"inet",station:"Radio Bob",url:"http://example.invalid/bob.mp3"}:{type:"tuner",band:"UKW",frequency:9440};drawNow();return}
   fetch("/api/state",{cache:"no-store"}).then(function(r){return r.json()}).then(function(s){
+    // The design may have been changed in another window
+    if(s&&/^(classic|modern|rs555)$/.test(s.theme||""))document.documentElement.dataset.theme=s.theme;
     if(s&&s.player){player=s.player;drawNow();drawCatalog()}
   }).catch(function(){});
 }

@@ -715,7 +715,12 @@ void Radio::HandleWebAction(const String &action, const String &value)
     if(OTAOnly || !setupdone)
         return;
 
-    if(action == "country")
+    if(action == "theme")
+    {
+        if(!WebUi::SetTheme(value))
+            pmLogging.LogLn("Unknown design: " + value);
+    }
+    else if(action == "country")
     {
         _inetRadio->SetSeekCountry(value);
     }
@@ -866,6 +871,7 @@ String Radio::buildWebState()
 
     doc["device"] = Config::DEVICE_NAME;
     doc["model"] = Config::MODEL;
+    doc["theme"] = WebUi::Theme();
     doc["input"] = _currentInput;
     doc["preset"] = _currentPreset + 1;
     doc["hasPresets"] = _player != nullptr && _player->HasPresets();

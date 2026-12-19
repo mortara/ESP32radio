@@ -673,6 +673,26 @@ void test_preset_frequency(void)
     TEST_ASSERT_FALSE(RadioLogic::ValidPresetFrequency(70000, 150, 279));
 }
 
+// --- Design of the web pages ---------------------------------------------------
+
+void test_theme_names(void)
+{
+    TEST_ASSERT_EQUAL_INT(0, ThemeIndex("classic"));
+    TEST_ASSERT_EQUAL_INT(1, ThemeIndex("modern"));
+    TEST_ASSERT_EQUAL_INT(2, ThemeIndex("rs555"));
+    TEST_ASSERT_EQUAL_INT(-1, ThemeIndex("RS555"));
+    TEST_ASSERT_EQUAL_INT(-1, ThemeIndex(""));
+    TEST_ASSERT_EQUAL_INT(-1, ThemeIndex("modern; Path=/"));
+    TEST_ASSERT_EQUAL_INT(-1, ThemeIndex(NULL));
+
+    // Every stored number leads back to its name
+    for(int i = 0; i < ThemeCount; i++)
+        TEST_ASSERT_EQUAL_INT(i, ThemeIndex(ThemeName(i)));
+
+    TEST_ASSERT_NULL(ThemeName(-1));
+    TEST_ASSERT_NULL(ThemeName(ThemeCount));
+}
+
 int main(int, char **)
 {
     UNITY_BEGIN();
@@ -734,6 +754,7 @@ int main(int, char **)
     RUN_TEST(test_catalog_rejects_damaged_data);
     RUN_TEST(test_catalog_drops_entries_outside_band_and_beyond_limit);
     RUN_TEST(test_rds_name_to_utf8);
+    RUN_TEST(test_theme_names);
     RUN_TEST(test_scale_to_range);
     RUN_TEST(test_mcp4728_multi_write);
 

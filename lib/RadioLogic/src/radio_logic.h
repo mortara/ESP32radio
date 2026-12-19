@@ -563,6 +563,32 @@ inline bool ValidPresetFrequency(uint32_t freq, uint16_t minimum, uint16_t maxim
     return freq == 0 || (freq >= minimum && freq <= maximum);
 }
 
+// ---- Design of the web pages ----------------------------------------------
+
+static const int ThemeCount = 3;
+
+// The name the web pages use for a design, NULL for an unknown number
+inline const char *ThemeName(int index)
+{
+    static const char *const names[ThemeCount] = {"classic", "modern", "rs555"};
+    return (index >= 0 && index < ThemeCount) ? names[index] : NULL;
+}
+
+// The number a design is stored as, -1 for an unknown name
+inline int ThemeIndex(const char *name)
+{
+    if (name == NULL)
+        return -1;
+
+    for (int i = 0; i < ThemeCount; i++)
+    {
+        if (strcmp(name, ThemeName(i)) == 0)
+            return i;
+    }
+
+    return -1;
+}
+
 // ---- Band catalogue: the stations a band scan has found --------------------
 
 struct CatalogEntry

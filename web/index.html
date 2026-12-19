@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RS 555</title>
 <link rel="icon" href="data:,">
+<script>
+/* The design, before anything is drawn. The radio names it in a cookie; a page opened without a radio remembers it itself. */
+(function(){var m=/(?:^|; )theme=(\w+)/.exec(document.cookie),t=m&&m[1];
+try{t=t||localStorage.getItem("theme")}catch(e){}
+document.documentElement.dataset.theme=/^(modern|rs555)$/.test(t||"")?t:"classic"})();
+</script>
 <style>
 :root{
   --alu:#cfcabd; --alu-hi:#ece8dd; --alu-lo:#8d887b; --ink:#26241f;
@@ -151,6 +157,8 @@ select{font:inherit;color:#e9dfc8;background:#15110f;border:1px solid #57493e;bo
 .foot{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
 .foot a,.foot button{font-size:12.5px;color:#e9dfc8;background:none;border:1px solid #57493e;border-radius:2px;padding:7px 12px;text-decoration:none;cursor:pointer}
 .foot a:hover,.foot button:hover{border-color:var(--lamp);color:var(--lamp)}
+.foot label{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12.5px}
+.lamps,.matrix,.tag{display:none}
 [hidden]{display:none!important}
 
 @media (max-width:900px){
@@ -171,6 +179,236 @@ select{font:inherit;color:#e9dfc8;background:#15110f;border:1px solid #57493e;bo
   .meter{width:132px}
 }
 @media (prefers-reduced-motion:reduce){.meter .hand,.pointer,.knob span,.row{transition:none}}
+
+/* ---------- design "modern": flat cards, light or dark as the browser asks ---------- */
+html[data-theme=modern]{
+  --bg:#0e1014;--card:#171a21;--card2:#222630;--fg:#eef0f4;--mut:#9aa3b2;--line:#2b303b;--acc:#3ddc97;--acc-ink:#04140c;--bad:#ff7a6b;
+  --face-font:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --ink:var(--fg);--lamp:var(--acc);--vfd:var(--acc);--needle:var(--bad);--glass:var(--card);
+  background:var(--bg);
+  @media (prefers-color-scheme:light){
+    --bg:#f2f3f6;--card:#fff;--card2:#eceef2;--fg:#14171c;--mut:#5a6372;--line:#dde1e8;--acc:#0a7d50;--acc-ink:#fff;--bad:#c2321f;
+  }
+  body{background:var(--bg);color:var(--fg)}
+  button:focus-visible,select:focus-visible,a:focus-visible{outline-color:var(--acc)}
+  .rack{max-width:880px;grid-template-columns:1fr;filter:none}
+  .cheek{display:none}
+  .face{padding:0;border:0;background:none}
+  .badge{margin:0 4px 16px;align-items:center}
+  .badge h1{font-size:21px;font-weight:650;letter-spacing:0;text-shadow:none}
+  .badge p{font-size:13px;letter-spacing:0;text-transform:none;color:var(--mut);opacity:1}
+  .badge a{font-size:13px;letter-spacing:0;text-transform:none;border:0;color:var(--mut)}
+  .badge a:hover{color:var(--acc)}
+
+  .glass{grid-template-columns:minmax(0,1fr);gap:20px;padding:22px;border-radius:16px;color:var(--fg);
+    background:var(--card);box-shadow:0 0 0 1px var(--line)}
+  .glass::after{display:none}
+  .glass.off{filter:none;opacity:.55}
+  .lost{left:auto;right:20px;top:16px;bottom:auto;font:600 12.5px var(--face-font);letter-spacing:0}
+  .tuning{gap:18px}
+  .vfd{order:-1;display:flex;flex-direction:column;align-items:stretch;gap:6px;border:0;padding:0;color:var(--fg)}
+  .vfd .digits{display:none}
+  .vfd .words{display:block;height:auto;max-width:none;font:650 46px/1.1 var(--face-font);letter-spacing:-.015em;text-shadow:none}
+  .words::after{content:attr(data-unit);margin-left:10px;font-size:17px;font-weight:500;letter-spacing:0;color:var(--mut)}
+  .lines{padding:0;font:15px/1.5 var(--face-font);color:var(--mut);text-shadow:none}
+  .flags{order:3;gap:6px;margin-top:6px;font:600 11px var(--face-font);letter-spacing:.03em}
+  .flags span{display:none}
+  .flags span.on{display:block;padding:4px 10px;border-radius:99px;background:var(--card2);color:var(--mut);text-shadow:none}
+  .flags .red.on{color:var(--bad)}
+  .row{color:var(--mut);opacity:.4}
+  .row.on{color:var(--fg);opacity:1;text-shadow:none}
+  .row b{font-weight:500}
+  .pointer{width:3px;border-radius:2px;background:var(--acc);box-shadow:none}
+  .meters{order:2;gap:22px}
+  .meter{flex:1;width:auto}
+  .meter svg{display:none}
+  .meter figcaption{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--mut)}
+  .meter figcaption b{font-weight:500;color:var(--fg);font-variant-numeric:tabular-nums}
+  .meter::after{content:"";display:block;height:6px;margin-top:7px;border-radius:3px;
+    background:linear-gradient(90deg,var(--acc) calc(var(--v,0)*100%),var(--card2) 0)}
+
+  .deck{margin-top:16px;gap:16px}
+  .group,.volume{padding:16px;border-radius:16px;background:var(--card);box-shadow:0 0 0 1px var(--line)}
+  .legend{margin-bottom:10px;font-size:12.5px;letter-spacing:0;text-transform:none;color:var(--mut);text-shadow:none}
+  .legend::after{display:none}
+  .keys{gap:8px}
+  .key{min-height:46px;padding:10px 4px;border-radius:10px;background:var(--card2);box-shadow:none;
+    font-size:13px;font-weight:550;letter-spacing:0;color:var(--fg);transition:background .15s}
+  .key::before{display:none}
+  .key:hover{background:var(--line)}
+  .key:active,.key.down{transform:none;box-shadow:none;filter:brightness(.9)}
+  .key.lit{background:var(--acc);color:var(--acc-ink)}
+  .key small{font-size:11px;opacity:.75}
+  .rocker{gap:2px}
+  .rocker .key:first-child{border-radius:10px 0 0 10px}
+  .rocker .key:last-child{border-radius:0 10px 10px 0}
+  .cap{font-size:12px;letter-spacing:0;text-transform:none;color:var(--mut)}
+  .lower{grid-template-columns:minmax(0,1fr) 230px;gap:16px;align-items:stretch}
+  .volume{align-items:stretch;justify-content:center;gap:10px}
+  .volume .cap{margin:0}
+  .knob{width:100%;height:52px;border-radius:12px;box-shadow:none;color:var(--fg);
+    background:linear-gradient(90deg,var(--acc) calc(var(--vol,0)*100%),transparent 0) left bottom/100% 5px no-repeat,var(--card2)}
+  .knob::before,.knob::after{position:absolute;inset:auto;top:50%;transform:translateY(-55%);
+    background:none;box-shadow:none;border-radius:0;font-size:24px;line-height:1}
+  .knob::before{content:"\2212";left:18px}
+  .knob::after{content:"+";right:18px}
+  .knob span,.knob-hint{display:none}
+
+  .sheet{max-width:880px;margin-top:16px;padding:18px 20px;border:0;border-radius:16px;color:var(--fg);
+    background:var(--card);box-shadow:0 0 0 1px var(--line)}
+  .sheet h2{font-size:14px;letter-spacing:0;text-transform:none;color:var(--fg)}
+  select{color:var(--fg);background:var(--card2);border-color:var(--line);border-radius:8px}
+  .stations button{background:var(--card2);border-color:transparent;border-radius:8px;color:var(--fg)}
+  .stations button:hover,.stations button.cur{border-color:var(--acc)}
+  .plate h3{font-size:12.5px;letter-spacing:0;text-transform:none}
+  .foot a,.foot button{color:var(--fg);border-color:var(--line);border-radius:8px}
+
+  @media (max-width:900px){
+    .face{padding:0}
+    .lower{grid-template-columns:minmax(0,1fr)}
+    .volume{flex-direction:column}
+  }
+  @media (max-width:620px){
+    .glass{padding:16px}
+    .vfd .words{font-size:32px;line-height:1.15;height:auto}
+    .meters{gap:14px}
+  }
+}
+
+/* ---------- design "rs555": after the front of the receiver the radio is built into ---------- */
+html[data-theme=rs555]{
+  --ink:#3a3c3b;--lamp:#8dffd0;--vfd:#c8ff4d;--room:#0d0e0e;--glass:#0c3a2d;--dot:#c8ff4d;--print:#6a6c6a;
+  --pill:linear-gradient(180deg,#4c4c4c 0,#1d1d1d 16%,#060606 100%);
+  --pill-edge:0 0 0 1px #000,0 2px 4px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.25);
+  background:var(--room);
+  body{background:radial-gradient(120% 70% at 50% 0,#2b2d2c 0,var(--room) 70%)}
+  .rack{grid-template-columns:1fr}
+  .cheek{display:none}
+  .face{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1.5fr) auto;gap:14px 22px;
+    grid-template-areas:"badge badge badge badge" "lamps lamps lamps lamps" "matrix sets glass glass"
+      "presets sets switches volume" "inputs inputs switches volume" "tag tag tag tag";
+    padding:14px 26px 12px;border-radius:3px;border-bottom-color:#777;
+    background:repeating-linear-gradient(0deg,rgba(255,255,255,.1) 0 1px,rgba(0,0,0,.03) 1px 2px),
+      linear-gradient(180deg,#deded9 0,#c9c9c4 50%,#b9b9b4 100%)}
+  .badge{grid-area:badge;margin:0;align-items:center}
+  .badge h1{order:2;margin-left:auto;font:italic 900 25px/1 "Arial Black","Helvetica Neue",Arial,sans-serif;letter-spacing:.03em;color:#2c2e2d}
+  .badge p{display:none}
+  .badge .link{order:1;margin:0}
+  .badge a{font-size:11px;letter-spacing:.04em;text-transform:lowercase;border:0;color:var(--print)}
+  .badge a:hover{color:#000}
+
+  .lamps{grid-area:lamps;display:grid;grid-template-columns:repeat(8,74px);gap:0 8px}
+  .lamps span{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:10.5px;letter-spacing:.03em;color:#8a8c8a}
+  .lamps span::after{content:"";width:30px;height:9px;border-radius:1px;background:#0b5a43;
+    box-shadow:inset 0 1px 2px rgba(0,0,0,.6),0 1px 0 rgba(255,255,255,.7)}
+  .lamps span.on{color:var(--ink)}
+  .lamps span.on::after{background:#aaffdc;box-shadow:0 0 10px 2px rgba(80,255,180,.9),inset 0 0 3px #fff}
+
+  .matrix{grid-area:matrix;display:flex;align-items:center;min-width:0;padding:12px 14px;border-radius:3px;
+    background:linear-gradient(180deg,#142217,#0a140c);
+    box-shadow:inset 0 0 0 2px #3f7a2c,inset 0 0 22px rgba(120,255,60,.18),0 1px 0 #fff,0 -1px 0 #777}
+  .matrix svg{display:block;width:100%;overflow:visible}
+  .matrix circle{fill:#39443a}
+  .matrix .glow{filter:drop-shadow(0 0 .45px var(--dot))}
+  .matrix .glow circle{fill:var(--dot);opacity:0}
+  .matrix .glow .lit{opacity:1}
+
+  .glass{grid-area:glass;min-width:0;grid-template-columns:auto minmax(0,1fr) auto;gap:10px 16px;align-items:center;
+    grid-template-areas:"meters scale lines" "flags flags flags";padding:14px 16px;border-radius:3px;
+    background:linear-gradient(180deg,#0f4a39 0,#0a3327 45%,#06241b 100%);
+    box-shadow:inset 0 0 0 2px #4f9a34,inset 0 0 26px rgba(90,255,170,.22),0 1px 0 #fff,0 -1px 0 #777}
+  .tuning,.vfd{display:contents}
+  .vfd .digits,.vfd .words{display:none}
+  .meters{grid-area:meters;gap:10px;align-items:center}
+  .meter{width:82px}
+  .meter svg{background:radial-gradient(90% 120% at 50% 110%,#2bb88c 0,#12705a 50%,#07382c 100%);
+    box-shadow:inset 0 0 10px rgba(0,30,20,.8),0 0 12px rgba(80,255,180,.2)}
+  .meter path,.meter line{stroke:#d5ffee}
+  .meter circle,.meter text{fill:#d5ffee}
+  .meter figcaption{display:block;margin-top:4px;text-align:right;font-size:9.5px;letter-spacing:.04em;text-transform:lowercase}
+  .meter figcaption b{display:none}
+  .scale{grid-area:scale}
+  .row.on{text-shadow:0 0 8px rgba(120,255,200,.6)}
+  /* the window is small: every second number has to do */
+  .row b{font-size:9.5px}
+  .row b:nth-of-type(even){display:none}
+  .row i{top:28px;padding:0;font-size:7.5px;background:none}
+  .flags{grid-area:flags;font:400 9.5px var(--face-font);letter-spacing:.08em;text-transform:lowercase;color:var(--lamp)}
+  .flags span{opacity:.22}
+  .lines{grid-area:lines;width:21ch;box-sizing:content-box;padding:7px 10px;border-radius:2px;font:12.5px/1.5 var(--vfd-font);color:#2a3300;text-shadow:none;
+    background:linear-gradient(180deg,#c5de20,#a9c400);
+    box-shadow:inset 0 0 0 1px #5d6d00,inset 0 2px 8px rgba(60,80,0,.45),0 0 14px rgba(190,230,30,.35)}
+
+  .deck,.lower,.lower>.group{display:contents}
+  .legend{margin:0;font-size:17px;font-weight:300;letter-spacing:.05em;text-transform:lowercase;text-shadow:none}
+  .legend::after{display:none}
+  .lower .legend,.deck>.group:first-child .legend{display:none}
+  .deck>.group:first-child{grid-area:inputs}
+  #presetgroup{grid-area:presets;display:flex;flex-direction:column-reverse;justify-content:flex-end;gap:10px}
+  .sets{grid-area:sets;grid-template-columns:1fr;gap:9px;width:150px;align-content:start}
+  .sets>div:last-child{order:-1}
+  .rocker{gap:8px}
+  .switches{grid-area:switches;align-self:center}
+  .volume{grid-area:volume;align-self:center}
+  .cap{margin-top:5px;font-size:9.5px;letter-spacing:.03em;text-transform:lowercase;color:var(--print)}
+
+  .key{min-height:34px;padding:14px 4px 7px;border-radius:10px;background:var(--pill);box-shadow:var(--pill-edge);
+    font-size:10.5px;font-weight:400;letter-spacing:.04em;text-transform:lowercase;color:#bdbdb8}
+  .key.plain{padding:8px 4px}
+  .key:active,.key.down{transform:translateY(1px);box-shadow:0 0 0 1px #000}
+  .key::before{top:5px;background:#3a0d08}
+  .key.green::before{background:#0b3a26}
+  .rocker .key:first-child,.rocker .key:last-child{border-radius:10px}
+
+  /* a station key: lamp, number, key, what is stored on it */
+  #presets .key,#inputs .key{display:flex;flex-direction:column;align-items:center;gap:5px;min-height:0;padding:0;border-radius:0;
+    background:none;box-shadow:none;overflow:visible;transform:none;color:var(--ink);font-size:11px;text-transform:none}
+  #presets .key::before{position:static;width:11px;height:11px;margin:0;border-radius:50%;background:#5a1a12;
+    box-shadow:inset 0 1px 2px rgba(0,0,0,.7),0 1px 0 rgba(255,255,255,.6)}
+  #presets .key.lit::before{background:#ff3b2a;box-shadow:0 0 8px 2px rgba(255,60,40,.85)}
+  #presets .key::after{content:"";order:1;width:22px;height:50px;border-radius:9px;background:var(--pill);box-shadow:var(--pill-edge)}
+  #presets .key small{order:2;max-width:100%;margin:0;color:var(--print)}
+  /* a source key: its name is printed on the front above it */
+  #inputs .key{font-size:0}
+  #inputs .key::before{content:attr(data-rs);position:static;width:auto;height:auto;margin:0;border-radius:0;background:none;box-shadow:none;
+    font-size:10.5px;letter-spacing:.03em;color:var(--print)}
+  #inputs .key.lit::before{color:#000;font-weight:600}
+  #inputs .key::after{content:"";width:100%;max-width:64px;height:20px;border-radius:9px;background:var(--pill);box-shadow:var(--pill-edge)}
+  #presets .key:active::after,#inputs .key:active::after{transform:translateY(1px);box-shadow:0 0 0 1px #000}
+
+  .knob{width:104px;height:104px;background:repeating-conic-gradient(#0a0a0a 0 3deg,#303030 3deg 6deg);
+    box-shadow:0 0 0 1px #000,0 8px 12px rgba(0,0,0,.5)}
+  .knob::before{inset:9px;background:radial-gradient(circle at 35% 28%,#555 0,#151515 55%,#000 100%);box-shadow:0 1px 2px rgba(0,0,0,.6)}
+  .knob span::after{top:13px;height:22px;background:#f2f2ee}
+  .knob-hint{width:104px;color:var(--print)}
+  .tag{display:block;grid-area:tag;margin:0;font-size:25px;font-weight:300;letter-spacing:.03em}
+
+  .sheet{background:#181a19;border-color:#303332;color:#dfe3dd}
+  select{color:#dfe3dd;background:#0f1110;border-color:#454947}
+  .stations button{background:#0f1110;border-color:#303332;color:#dfe3dd}
+  .foot a,.foot button{color:#dfe3dd;border-color:#454947}
+
+  @media (max-width:1100px){
+    .glass{grid-template-columns:auto minmax(0,1fr);grid-template-areas:"meters lines" "scale scale" "flags flags"}
+    .lines{justify-self:end}
+  }
+  @media (max-width:900px){
+    .face{grid-template-columns:minmax(0,1fr);padding:12px;
+      grid-template-areas:"badge" "lamps" "matrix" "glass" "presets" "sets" "inputs" "switches" "volume" "tag"}
+    .lamps{grid-template-columns:repeat(8,minmax(0,1fr));gap:0 4px}
+    .sets{width:auto;grid-template-columns:1fr 1fr}
+    .sets>div:last-child{order:0}
+    .volume{flex-direction:column}
+  }
+  @media (max-width:620px){
+    .glass{grid-template-columns:minmax(0,1fr);grid-template-areas:"meters" "scale" "lines" "flags"}
+    .meters{justify-content:center}
+    .lines{justify-self:center;width:auto;min-width:0;max-width:100%}
+    .lamps span{font-size:9px}
+    .lamps span::after{width:20px}
+    .tag{font-size:20px}
+  }
+}
 </style>
 </head>
 <body>
@@ -184,6 +422,9 @@ select{font:inherit;color:#e9dfc8;background:#15110f;border:1px solid #57493e;bo
       <span class="link"><a href="/stations">Stationen</a><a href="/config/">Einstellungen</a><a href="/webserial">Konsole</a></span>
     </header>
 
+    <div class="lamps" id="lamps" aria-hidden="true"></div>
+    <div class="matrix" id="matrix" role="img"></div>
+
     <div class="glass off" id="glass">
       <div class="meters">
         <figure class="meter" style="margin:0">
@@ -196,6 +437,7 @@ select{font:inherit;color:#e9dfc8;background:#15110f;border:1px solid #57493e;bo
             <line class="hand" id="m1" x1="75" y1="92" x2="75" y2="26" stroke="#1a1208" stroke-width="1.4"/>
             <circle cx="75" cy="92" r="6" fill="#1a1208"/>
           </svg>
+          <figcaption><span>Signal</span><b id="m1val"></b></figcaption>
         </figure>
         <figure class="meter" style="margin:0">
           <svg viewBox="0 0 150 96" role="img" aria-labelledby="m2t"><title id="m2t">Leistungsaufnahme</title>
@@ -207,6 +449,7 @@ select{font:inherit;color:#e9dfc8;background:#15110f;border:1px solid #57493e;bo
             <line class="hand" id="m2" x1="75" y1="92" x2="75" y2="26" stroke="#1a1208" stroke-width="1.4"/>
             <circle cx="75" cy="92" r="6" fill="#1a1208"/>
           </svg>
+          <figcaption><span>Leistung</span><b id="m2val"></b></figcaption>
         </figure>
       </div>
 
@@ -261,6 +504,7 @@ select{font:inherit;color:#e9dfc8;background:#15110f;border:1px solid #57493e;bo
         </div>
       </div>
     </div>
+    <p class="tag" aria-hidden="true">digital-synthesizer</p>
   </section>
   <div class="cheek"></div>
 </main>
@@ -284,6 +528,11 @@ select{font:inherit;color:#e9dfc8;background:#15110f;border:1px solid #57493e;bo
     <a href="/config/logs.html">Protokoll</a>
     <a href="/webserial">Konsole</a>
     <button id="restart">Radio neu starten</button>
+    <label>Design <select id="theme">
+      <option value="classic">Klassisch</option>
+      <option value="modern">Modern</option>
+      <option value="rs555">RS 555</option>
+    </select></label>
   </div>
 </section>
 
@@ -292,8 +541,76 @@ select{font:inherit;color:#e9dfc8;background:#15110f;border:1px solid #57493e;bo
 "use strict";
 var $=function(id){return document.getElementById(id)};
 var demo=!/^https?:$/.test(location.protocol)||/[?&]demo/.test(location.search);
-var INPUTS=[["LW","a"],["MW","b"],["KW 1","c"],["KW 2","d"],["KW 3","e"],["UKW","f"],["AUX","g"],["NET","h"]];
+// name, command, and the name as it is printed on the front of the RS 555
+var INPUTS=[["LW","a","lw"],["MW","b","mw"],["KW 1","c","sw 1"],["KW 2","d","sw 2"],["KW 3","e","sw 3"],["UKW","f","fm"],["AUX","g","aux"],["NET","h","net"]];
 var state=null,fails=0,built={};
+
+/* ----- design: the radio stores it, so every browser shows the same one ----- */
+var THEMES=["classic","modern","rs555"],themeAt=0;
+function theme(){return document.documentElement.dataset.theme||"classic"}
+function applyTheme(t){
+  if(THEMES.indexOf(t)<0)return;
+  document.documentElement.dataset.theme=t;
+  if(document.activeElement!==$("theme"))$("theme").value=t;
+  drawMatrix();
+}
+$("theme").value=theme();
+$("theme").addEventListener("change",function(){
+  // The radio takes a moment to store it; until then its state names the old one
+  themeAt=Date.now();applyTheme(this.value);
+  if(demo){try{localStorage.setItem("theme",this.value)}catch(e){}}
+  send({a:"theme",v:this.value});
+});
+
+/* ----- dot matrix of the RS 555: 5 x 7 dots a character, a column is a byte with the top dot as bit 0 ----- */
+var FONT={" ":"0000000000","!":"00005F0000","&":"3649552250","'":"0005030000","(":"001C224100",")":"0041221C00","*":"14083E0814",
+  "+":"08083E0808",",":"0050300000","-":"0808080808",".":"0060600000","/":"2010080402",":":"0036360000","?":"0201510906","_":"4040404040",
+  "0":"3E5149453E","1":"00427F4000","2":"4261514946","3":"2141454B31","4":"1814127F10","5":"2745454539","6":"3C4A494930","7":"0171090503",
+  "8":"3649494936","9":"064949291E","A":"7E1111117E","B":"7F49494936","C":"3E41414122","D":"7F4141221C","E":"7F49494941","F":"7F09090901",
+  "G":"3E4149497A","H":"7F0808087F","I":"00417F4100","J":"2040413F01","K":"7F08142241","L":"7F40404040","M":"7F020C027F","N":"7F0408107F",
+  "O":"3E4141413E","P":"7F09090906","Q":"3E4151215E","R":"7F09192946","S":"4649494931","T":"01017F0101","U":"3F4040403F","V":"1F2040201F",
+  "W":"3F4038403F","X":"6314081463","Y":"0708700807","Z":"6151494543","\u00c4":"7D1211127D","\u00d6":"3D4242423D","\u00dc":"3D4040403D"};
+var MX={w:35,h:9,dots:[],lit:[],text:null,cols:[],shift:0};
+function buildMatrix(){
+  var dim="",glow="",x,y;
+  for(y=0;y<MX.h;y++)for(x=0;x<MX.w;x++){
+    var c='<circle cx="'+(x+.5)+'" cy="'+(y+.5)+'" r=".36"/>';dim+=c;glow+=c;
+  }
+  $("matrix").innerHTML='<svg viewBox="0 0 '+MX.w+' '+MX.h+'" aria-hidden="true"><g>'+dim+'</g><g class="glow">'+glow+'</g></svg>';
+  MX.dots=$("matrix").querySelectorAll(".glow circle");
+}
+function matrixColumns(text){
+  var cols=[];
+  Array.from(text).forEach(function(ch,n){
+    // A letter the display does not have is shown without its accent, or as a gap
+    var g=FONT[ch]||FONT[ch.normalize("NFD")[0]]||FONT[" "];
+    if(n)cols.push(0);
+    for(var i=0;i<10;i+=2)cols.push(parseInt(g.substr(i,2),16));
+  });
+  return cols;
+}
+function drawMatrix(){
+  if(theme()!=="rs555"||!MX.dots.length)return;
+  var n=MX.cols.length,loop=n+14,start=Math.floor((MX.w-n)/2),x,y,col,on,i;
+  for(x=0;x<MX.w;x++){
+    // A text that fits stands in the middle, a longer one runs through
+    col=n<=MX.w?MX.cols[x-start]:MX.cols[(x+MX.shift)%loop];
+    for(y=0;y<7;y++){
+      on=((col||0)>>y&1)===1;i=(y+1)*MX.w+x;
+      if(MX.lit[i]!==on){MX.lit[i]=on;MX.dots[i].classList.toggle("lit",on)}
+    }
+  }
+}
+function setMatrix(text){
+  text=text.toUpperCase();
+  if(text!==MX.text){MX.text=text;MX.shift=0;MX.cols=matrixColumns(text);$("matrix").setAttribute("aria-label",text)}
+  drawMatrix();
+}
+var calm=window.matchMedia&&matchMedia("(prefers-reduced-motion:reduce)").matches;
+setInterval(function(){
+  if(calm||document.hidden||theme()!=="rs555"||MX.cols.length<=MX.w)return;
+  MX.shift=(MX.shift+1)%(MX.cols.length+14);drawMatrix();
+},130);
 
 function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
 function set(id,text){var e=$(id);if(e.textContent!==text)e.textContent=text}
@@ -328,6 +645,7 @@ function ticks(id){
 function hand(id,fraction){
   fraction=Math.max(0,Math.min(1,fraction||0));
   $(id).style.transform="rotate("+(-58+fraction*116)+"deg)";
+  $(id).closest(".meter").style.setProperty("--v",fraction);   // the bar of the modern design
 }
 
 /* ----- tuning scale ----- */
@@ -367,7 +685,8 @@ $("scale").addEventListener("click",function(ev){
 
 /* ----- keys ----- */
 function buildKeys(){
-  INPUTS.forEach(function(d){var b=el("button","key",d[0]);b.dataset.c=d[1];$("inputs").appendChild(b)});
+  INPUTS.forEach(function(d){var b=el("button","key",d[0]);b.dataset.c=d[1];b.dataset.rs=d[2];$("inputs").appendChild(b);$("lamps").appendChild(el("span",null,d[2]))});
+  buildMatrix();
   for(var i=1;i<=8;i++){var b=el("button","key");b.dataset.c=String(i);b.appendChild(document.createTextNode(i));b.appendChild(el("small",null,"\u00a0"));$("presets").appendChild(b)}
   ticks("m1ticks");ticks("m2ticks");
   var flags=[["UKW","fm"],["AM","am"],["NET","net"],["AUX","aux"],["SUCHE","seek"],["RDS","rds"],["STEREO","stereo"],["WLAN","wifi"],["MQTT","mqtt"],["STUMM","mute","red"]];
@@ -412,6 +731,7 @@ function render(s){
   $("glass").classList.remove("off");
   if(s.model)set("model",s.model.replace(/^([A-Za-z]+)(\d)/,"$1 $2"));
   document.title=(s.model||"Radio")+(inet&&p.station?" – "+p.station:(tuner&&s.freq?" – "+s.freq:""));
+  if(s.theme&&s.theme!==theme()&&Date.now()-themeAt>3000)applyTheme(s.theme);
 
   /* display */
   var numeric=/^[0-9. -]+$/.test(s.freq||"")&&(s.freq||"").trim()!=="";
@@ -419,7 +739,12 @@ function render(s){
   if(numeric){
     var html=digitsSvg(s.freq.trim())+'<em>'+(tuner&&p.fm?"MHz":"kHz")+'</em>';
     if(built.digits!==html){built.digits=html;$("digits").innerHTML=html}
-  }else set("words",s.freq||"");
+  }
+  // The classic design shows the words only when there are no digits
+  var unit=numeric?(tuner&&p.fm?"MHz":"kHz"):"";
+  set("words",(s.freq||"").trim());
+  if($("words").dataset.unit!==unit)$("words").dataset.unit=unit;
+  setMatrix((s.freq||"").trim());
   set("line1",s.line1||"");set("line2",s.line2||"");
   var flag={fm:tuner&&p.fm,am:tuner&&!p.fm,net:inet,aux:aux,seek:tuner?p.seek!==0:!!search.on,rds:tuner&&!!(p.rds||p.station),stereo:tuner&&!!p.stereo,
     wifi:!!net.ssid,mqtt:!!net.mqtt,mute:!s.spk};
@@ -430,9 +755,12 @@ function render(s){
   if(tuner){hand("m1",(p.rssi||0)/60);set("m1unit","dBµV")}
   else{hand("m1",net.rssi?(net.rssi+95)/55:0);set("m1unit","WLAN")}
   hand("m2",pwr.ok?(pwr.power||0)/10:0);
+  set("m1val",tuner?(p.rssi||0)+" dBµV":(net.rssi?net.rssi+" dBm":"–"));
+  set("m2val",pwr.ok?num(pwr.power,1,"W"):"–");
 
   /* keys */
   [].forEach.call($("inputs").children,function(b,i){b.classList.toggle("lit",s.input===i+1)});
+  [].forEach.call($("lamps").children,function(l,i){l.classList.toggle("on",s.input===i+1)});
   $("presetgroup").hidden=!s.hasPresets;
   [].forEach.call($("presets").children,function(b,i){
     b.classList.toggle("lit",!!s.hasPresets&&s.preset===i+1);
@@ -449,6 +777,7 @@ function render(s){
   set("psavecap","Anzeigen"+(s.psave?" (Stufe "+s.psave+")":""));
   var hasVol=typeof p.volume==="number"&&p.volumeMax>0;
   $("volume").style.opacity=hasVol?1:.45;$("knob").disabled=!hasVol;
+  $("knob").style.setProperty("--vol",hasVol?p.volume/p.volumeMax:0);
   $("knobmark").style.transform="rotate("+(hasVol?-140+p.volume/p.volumeMax*280:-140)+"deg)";
   set("volcap","Lautstärke"+(hasVol?" "+Math.round(p.volume/p.volumeMax*100)+" %":""));
 

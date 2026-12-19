@@ -3,6 +3,8 @@
 #include "commands.hpp"
 #include "taskqueue.hpp"
 #include "pmCommonLib.hpp"
+#include <Preferences.h>
+#include <radio_logic.h>
 
 // web/index.html, see board_build.embed_txtfiles in platformio.ini
 extern const char webui_page_start[] asm("_binary_web_index_html_start");
@@ -19,6 +21,9 @@ namespace
     String s_stations = "{}";
     std::atomic<uint32_t> s_lastRequest{0};
     std::atomic<bool> s_requested{false};
+
+    const char *const PrefsName = "webui";
+    std::atomic<uint8_t> s_theme{0};
 
     // Same idea as in pmCommonLib: a form or script on another website must
     // not be able to operate the radio through the visitor's browser.
@@ -51,6 +56,8 @@ namespace
 
         AsyncWebServerResponse *response = request->beginResponse(200, "text/html; charset=utf-8", (const uint8_t *)start, length);
         response->addHeader("Cache-Control", "no-cache");
+        // The page reads the design from this before it draws anything
+        response->addHeader("Set-Cookie", String("theme=") + WebUi::Theme() + "; Path=/; Max-Age=31536000; SameSite=Lax");
         request->send(response);
     }
 
@@ -253,6 +260,14 @@ namespace WebUi
         if(s_lock == nullptr)
             s_lock = xSemaphoreCreateMutex();
 
+        Preferences prefs;
+        if(prefs.begin(PrefsName, true))
+        {
+            uint8_t stored = prefs.getUChar("THEME", 0);
+            s_theme = RadioLogic::ThemeName(stored) != nullptr ? stored : 0;
+            prefs.end();
+        }
+
         pmCommonLib.WebServer.RegisterOn("/", handlePage);
         pmCommonLib.WebServer.RegisterOn("/api/state", handleState);
         pmCommonLib.WebServer.RegisterOn("/api/cmd", handleCommand, HTTP_POST);
@@ -269,6 +284,34 @@ namespace WebUi
     bool Wanted()
     {
         return s_requested && (millis() - s_lastRequest.load()) < WantedForMs;
+    }
+
+    const char *Theme()
+    {
+        return RadioLogic::ThemeName(s_theme.load());
+    }
+
+    bool SetTheme(const String &name)
+    {
+        int index = RadioLogic::ThemeIndex(name.c_str());
+        if(index < 0)
+            return false;
+
+        if(index == s_theme.load())
+            return true;
+
+        s_theme = (uint8_t)index;
+
+        Preferences prefs;
+        if(!prefs.begin(PrefsName, false))
+        {
+            pmLogging.LogLn("Could not open preferences " + String(PrefsName));
+            return true;
+        }
+
+        prefs.putUChar("THEME", (uint8_t)index);
+        prefs.end();
+        return true;
     }
 
     void PublishStations(String &&json)
