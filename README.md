@@ -154,8 +154,8 @@ to tell the five PCF8574 apart: press a button and watch which bit flips.
   All devices can be read, outputs and free pins can be set after "Allow writing".
   Any restart leads back to normal operation, unless button 7 is latched.
 
-The DAC of the meters (MCP4728) can sit on either bus and is therefore not
-registered; the page lists it as "not registered" and offers MCP4728 as its type.
+The DAC of the meters (MCP4728) is registered on bus 2. On bus 1 it works as well,
+but the page then lists it there as "not registered" and as missing on bus 2.
 The page is only reachable while the radio gets as far as its web server.
 
 ## Rescue mode

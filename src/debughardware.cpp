@@ -129,9 +129,10 @@ void RegisterDebugHardware()
     debug.AddI2CDevice(bus2, I2CAddress::CHANNEL_BUTTONS, "PCF8574", "Kanaltasten (0 = gedrückt)",
                        {"Kanal 1", "Kanal 2", "Kanal 3", "Kanal 4", "Kanal 5", "Kanal 6", "Kanal 7", "Kanal 8"});
 
-    // The DAC of the meters (MCP4728, 0x60) may sit on either bus. It is not
-    // registered, or it would be reported missing on the other one; the page
-    // lists it as "not registered" and offers MCP4728 as its type.
+    // The radio finds the DAC on either bus (see SetupMeters), it is wired to
+    // bus 2. Moved to bus 1 it shows up there as "not registered".
+    debug.AddI2CDevice(bus2, I2CAddress::METER_DAC, "MCP4728",
+                       "Zeigerinstrumente (A Signal, B Abstimmung, C Frequenz)");
 
     // ---- SPI
 
