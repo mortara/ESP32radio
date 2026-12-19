@@ -67,6 +67,9 @@ button:disabled{opacity:.3;cursor:default}
 .hits small{display:block;margin-top:2px;font-size:12px;opacity:.65;overflow-wrap:anywhere}
 .hits .tools{align-items:center}
 .hits .tools .put{width:auto;padding:0 12px;white-space:nowrap}
+.hits b i{font-style:normal;color:var(--vfd);font-variant-numeric:tabular-nums;margin-right:12px}
+.catbar{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:10px}
+.catbar .hint{margin:0}
 [hidden]{display:none!important}
 
 @media (max-width:700px){
@@ -122,6 +125,16 @@ button:disabled{opacity:.3;cursor:default}
     <ul class="hits" id="hits"></ul>
     <button class="btn" id="fmore" type="button" hidden>Mehr laden</button>
   </section>
+
+  <section class="find" id="cat" hidden>
+    <h2>Sender im Band</h2>
+    <div class="catbar">
+      <button class="btn" id="cscan" type="button">Band absuchen</button>
+      <span class="hint" id="cnote" role="status"></span>
+    </div>
+    <label class="fslot" id="cslotbox" hidden>Sender legen auf Taste <select id="cslot"></select></label>
+    <ul class="hits" id="chits"></ul>
+  </section>
 </main>
 
 <script>
@@ -137,6 +150,7 @@ var cur="inet";      // the list on show
 var edit=[];         // working copy of it: inet {name,url}, band {text}
 var player=null;     // what the radio is playing, from /api/state
 var busy=false;
+var fastPoll=null;   // the one extra poll timer while a band scan runs
 
 function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
 function band(id){return lists&&lists.bands?lists.bands.filter(function(b){return b.id===id})[0]:null}
@@ -240,6 +254,7 @@ function draw(){
     rows.appendChild(li);
   });
   $("find").hidden=!inet||!lists;
+  drawCatalog();
   check();drawNow();
 }
 
@@ -256,7 +271,7 @@ function check(){
     tools[2].disabled=busy||e!==""||empty;
   });
   $("nowset").disabled=busy;
-  [].forEach.call(document.querySelectorAll("#hits .put"),function(p){p.disabled=busy});
+  [].forEach.call(document.querySelectorAll(".hits .put"),function(p){p.disabled=busy});
   var d=dirty();
   $("discard").disabled=busy||!d;
   $("save").disabled=busy||!d||hasErrors();
@@ -306,6 +321,10 @@ function accept(l){
   lists=l;
   if(cur!=="inet"&&!band(cur))cur="inet";
   if(first||(!keep&&JSON.stringify(stored())!==before)){edit=copyOfStored();draw()}
+  else drawCatalog();
+  // A running band scan is followed more closely
+  if(scanState().state==="running"&&!demo&&!fastPoll)
+    fastPoll=setTimeout(function(){fastPoll=null;if(!document.hidden){pollState();load()}},1000);
   return true;
 }
 function load(){
@@ -356,9 +375,10 @@ $("save").addEventListener("click",function(){
 });
 
 function pollState(){
+  if(demo&&scanState().state==="running")return;
   if(demo){player=cur==="inet"?{type:"inet",station:"Radio Bob",url:"http://example.invalid/bob.mp3"}:{type:"tuner",band:"UKW",frequency:9440};drawNow();return}
   fetch("/api/state",{cache:"no-store"}).then(function(r){return r.json()}).then(function(s){
-    if(s&&s.player){player=s.player;drawNow()}
+    if(s&&s.player){player=s.player;drawNow();drawCatalog()}
   }).catch(function(){});
 }
 
@@ -469,6 +489,104 @@ function buildFinder(){
   drawHits();
 }
 
+/* ----- band catalogue: what a scan of the whole band has found ----- */
+var ckey="";
+function scanState(){return (lists&&lists.scan)||{state:"idle",band:"",stations:[]}}
+function bars(rssi){var n=Math.max(1,Math.min(5,Math.ceil(rssi/12)));return "\u25AE\u25AE\u25AE\u25AE\u25AE".slice(0,n)+"\u25AF\u25AF\u25AF\u25AF\u25AF".slice(0,5-n)}
+function cslotLabel(){return "auf Taste "+(+$("cslot").value+1)}
+
+function drawCatalog(){
+  var b=cur==="inet"?null:band(cur);
+  $("cat").hidden=!b||!lists;
+  if(!b||!lists)return;
+
+  var scan=scanState(),running=scan.state==="running",mine=scan.band===cur,live=running&&mine;
+  var cat=b.catalog||{time:0,stations:[]},entries=(live?scan.stations:cat.stations)||[];
+
+  $("cscan").textContent=live?"Abbrechen":"Band absuchen";
+  $("cscan").disabled=busy||(running&&!mine);
+
+  var note;
+  if(live){
+    var p=player||{},pct=p.scan&&p.band===cur&&p.max>p.min?Math.round(100*(p.frequency-p.min)/(p.max-p.min)):null;
+    note="Suchlauf läuft"+(pct==null?"":" – "+Math.max(0,Math.min(100,pct))+" %")+", "+entries.length+" Sender gefunden. Das Radio springt dabei durch das Band.";
+  }else if(running){
+    note="Gerade wird "+tabName(scan.band)+" abgesucht.";
+  }else{
+    note=cat.time?"Zuletzt abgesucht am "+new Date(cat.time*1000).toLocaleString("de-DE",{dateStyle:"short",timeStyle:"short"})+", "+entries.length+" Sender."
+      :entries.length?entries.length+" Sender vom letzten Suchlauf."
+      :"Noch nicht abgesucht. Der Suchlauf geht einmal durch das ganze Band und unterbricht, was gerade läuft.";
+    if(mine&&scan.state==="cancelled")note="Der letzte Suchlauf wurde abgebrochen. "+(entries.length?"Die Liste ist die vom Lauf davor.":"");
+    if(mine&&scan.state==="failed")note="Der letzte Suchlauf ist fehlgeschlagen. "+(entries.length?"Die Liste ist die vom Lauf davor.":"");
+    if(mine&&scan.state==="nosave")note+=" Sie konnte nicht gespeichert werden und gilt nur bis zum Neustart.";
+  }
+  $("cnote").textContent=note;
+  $("cslotbox").hidden=entries.length===0;
+
+  // The list is only rebuilt when it has changed
+  var key=cur+"|"+live+"|"+JSON.stringify(entries);
+  if(key===ckey)return;
+  ckey=key;
+
+  var ul=$("chits");ul.innerHTML="";
+  entries.forEach(function(e){
+    var f=e[0],li=el("li"),info=el("div"),title=el("b"),tools=el("span","tools");
+    title.appendChild(el("i",null,fmtFreq(f,b)+" "+unit(b)));
+    title.appendChild(document.createTextNode(e[3]||(b.fm?"ohne Namen":"")));
+    info.appendChild(title);
+    info.appendChild(el("small",null,bars(e[1])+"  Pegel "+e[1]+" dBµV · Rauschabstand "+e[2]+" dB"));
+    var play=tool("\u25B6",fmtFreq(f,b)+" "+unit(b)+" einstellen",function(){playFreq(f)});
+    play.disabled=live;   // tuning would end the scan
+    tools.appendChild(play);
+    var put=el("button","put",cslotLabel());put.type="button";put.disabled=busy;
+    put.addEventListener("click",function(){
+      var i=+$("cslot").value;
+      if(busy||cur==="inet"||!edit[i])return;
+      edit[i]={text:fmtFreq(f,b)};
+      say(fmtFreq(f,b)+" "+unit(b)+" auf Taste "+(i+1)+" gelegt – noch nicht gespeichert.");draw();
+    });
+    tools.appendChild(put);
+    li.appendChild(info);li.appendChild(tools);ul.appendChild(li);
+  });
+}
+function playFreq(f){
+  var b=band(cur);
+  if(demo){say("Stellt "+fmtFreq(f,b)+" "+unit(b)+" ein (Demo)");return}
+  post("/api/stations-play",{list:cur,value:String(f)}).then(function(){say("Stellt "+fmtFreq(f,b)+" "+unit(b)+" ein.");setTimeout(pollState,600)})
+    .catch(function(){say("Das Radio hat nicht geantwortet.","bad")});
+}
+function buildCatalog(){
+  for(var i=1;i<=SLOTS;i++){var o=el("option",null,String(i));o.value=String(i-1);$("cslot").appendChild(o)}
+  $("cslot").addEventListener("change",function(){
+    [].forEach.call(document.querySelectorAll("#chits .put"),function(p){p.textContent=cslotLabel()});
+  });
+  $("cscan").addEventListener("click",function(){
+    if(cur==="inet"||busy)return;
+    var scan=scanState(),stop=scan.state==="running"&&scan.band===cur;
+    if(demo){demoScan(stop);return}
+    $("cscan").disabled=true;
+    post("/api/stations-scan",stop?{stop:"1"}:{list:cur}).then(function(){say("");setTimeout(function(){pollState();load()},500)})
+      .catch(function(status){$("cscan").disabled=false;
+        say(status===503?"Das Radio ist beschäftigt, bitte noch einmal versuchen.":"Das Radio hat nicht geantwortet.","bad")});
+  });
+}
+// Demo: a scan that finds a station every second
+var demoTimer=null;
+function demoScan(stop){
+  clearInterval(demoTimer);
+  if(stop){D.scan={band:cur,state:"cancelled",stations:[]};load();return}
+  var id=cur,b=D.bands.filter(function(x){return x.id===id})[0],found=[],n=0;
+  D.scan={band:id,state:"running",stations:found};load();
+  demoTimer=setInterval(function(){
+    n++;
+    var f=Math.round(b.min+(b.max-b.min)*n/6);
+    player={type:"tuner",band:id,frequency:f,min:b.min,max:b.max,scan:true};
+    if(n<6)found.push([f,10+n*9,5+n*4,b.fm?"DEMO "+n:""]);
+    else{clearInterval(demoTimer);b.catalog={time:Math.floor(Date.now()/1000),stations:found.slice()};D.scan={band:id,state:"done",stations:[]};player.scan=false}
+    load();
+  },1000);
+}
+
 /* ----- demo data, used when the page is opened without a radio ----- */
 var D={inet:[["HR-Info","http://dispatcher.rndfnk.com/hr/hrinfo/live/mp3/high"],["Deutschlandfunk","http://st01.sslstream.dlf.de/dlf/01/128/mp3/stream.mp3"],
     ["Bayern3","http://dispatcher.rndfnk.com/br/br3/live/mp3/low"],["Hessen3","http://dispatcher.rndfnk.com/hr/hr3/live/mp3/48/stream.mp3"],
@@ -479,7 +597,7 @@ var D={inet:[["HR-Info","http://dispatcher.rndfnk.com/hr/hrinfo/live/mp3/high"],
     {id:"SW1",input:3,fm:false,min:4000,max:5500,presets:[4885,0,0,0,0,0,0,0]},{id:"SW2",input:4,fm:false,min:5500,max:6500,presets:[6000,0,0,0,0,0,0,0]},
     {id:"SW3",input:5,fm:false,min:7200,max:8000,presets:[7200,0,0,0,0,0,0,0]},{id:"UKW",input:6,fm:true,min:8790,max:10800,presets:[8930,10390,9440,8800,10110,9870,0,0]}]};
 
-buildTabs();buildFinder();draw();
+buildTabs();buildFinder();buildCatalog();draw();
 load();pollState();
 setInterval(function(){if(document.hidden)return;pollState();load()},2000);
 })();

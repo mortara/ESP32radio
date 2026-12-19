@@ -2,6 +2,8 @@
 #include <Wire.h>
 #include <SI4735.h>
 #include <Preferences.h>
+#include <vector>
+#include <radio_logic.h>
 #include "dacindicator.hpp"
 #include "menu.hpp"
 #include "pmCommonLib.hpp"
@@ -30,6 +32,9 @@ class Si4735Chip : public SI4735
         // a powerDown() the mode has to be forgotten, or AM stays switched off.
         void ForgetMode() { lastMode = 0xFF; }
 
+        // The library keeps the RDS station name across a frequency change
+        void ForgetStationName() { clearRdsBuffer0A(); }
+
         // Frequency of the last getStatus(). Unlike getFrequency() this does
         // not cancel a running station search.
         uint16_t StatusFrequency()
@@ -48,6 +53,10 @@ class Si4735Chip : public SI4735
 // Si4735 tuner for LW, MW, SW and FM. Only used from the main loop task.
 class FMTuner4735 : public Player
 {
+    public:
+        // How a band scan ended. Interrupted: by operating the radio.
+        enum class ScanEnd : uint8_t { None, Done, Cancelled, Interrupted, Failed, NotSaved };
+
     private:
         enum class Seek : uint8_t { Off, Up, Down };
 
@@ -213,8 +222,53 @@ class FMTuner4735 : public Player
         void readBandPresets(uint8_t bandIdx, uint16_t out[Config::PRESET_COUNT], uint8_t *lastPreset);
         bool writeBandPresets(uint8_t bandIdx, const uint16_t list[Config::PRESET_COUNT], int lastPreset);
 
+        // Band scan: goes through the whole band once and collects every
+        // station the chip finds. The result is the catalogue of the band.
+        enum class Scan : uint8_t { Off, Searching, Listening };
+
+        static const uint8_t CatalogMax = 60;
+        // Stay on a found station: AM, FM without RDS, FM at most
+        static const unsigned long ScanListenAmMs = 1500UL;
+        static const unsigned long ScanListenNoRdsMs = 3000UL;
+        static const unsigned long ScanListenMaxMs = 6000UL;
+        // The RDS station name counts once it has not changed for this long
+        // (the name arrives in four parts, and a lost part repeats after about a second)
+        static const unsigned long ScanNameSettleMs = 2000UL;
+
+        Scan _scan = Scan::Off;
+        ScanEnd _scanResult = ScanEnd::None;
+        ScanEnd _scanStopAs = ScanEnd::Interrupted;     // what stopSeek() ends a scan with
+        int8_t _scanBand = -1;
+        uint16_t _scanReturnFreq = 0;
+        std::vector<RadioLogic::CatalogEntry> _scanEntries;
+        unsigned long _scanListenSince = 0;
+        unsigned long _scanNameSince = 0;
+        String _scanName;
+
+        // Catalogues of the bands, read from flash when first needed
+        std::vector<RadioLogic::CatalogEntry> _catalog[EditableBands];
+        uint32_t _catalogTime[EditableBands] = {0};
+        bool _catalogLoaded[EditableBands] = {false};
+
+        void scanSeek(unsigned long now);
+        void scanLoop(unsigned long now);
+        void finishScan(ScanEnd result);
+        void loadCatalog(uint8_t bandIdx);
+        bool storeCatalog(uint8_t bandIdx);
+        static void catalogJson(JsonArray out, const std::vector<RadioLogic::CatalogEntry> &entries);
+
     public:
         FMTuner4735();
+
+        // Starts a scan of the current band. False if the tuner is not playing.
+        bool StartScan();
+        // Ends a running scan on request of the web page
+        void CancelScan();
+        bool Scanning() const { return _scan != Scan::Off; }
+        // How the last scan ended, None while one is running or before the first
+        ScanEnd LastScanEnd() const { return _scanResult; }
+        // State and finds of the running scan, for the web page
+        void ScanJson(JsonObject out);
 
         // Station presets of all bands, as edited on the web page.
         // Frequencies are in the unit of the band (FM: 10 kHz, AM: kHz), 0 = not used.

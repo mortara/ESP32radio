@@ -643,6 +643,15 @@ void Radio::Loop()
     if(_player != nullptr)
         _player->Loop();
 
+    // A band scan has ended: back to what was playing before, unless somebody
+    // ended it by operating the radio
+    if(_scanActive && !_fmtuner->Scanning())
+    {
+        _scanActive = false;
+        if(_fmtuner->LastScanEnd() != FMTuner4735::ScanEnd::Interrupted && _scanReturnInput != _currentInput)
+            SwitchInput(_scanReturnInput);
+    }
+
     // Without internet time the clock is set by the time signal of an FM station
     time_t rdsTime;
     if(_player == _fmtuner && _fmtuner->TakeRdsTime(rdsTime) && !Clock::SystemTimeValid())
@@ -734,6 +743,7 @@ void Radio::publishStations()
 
     _inetRadio->StationsJson(doc["inet"].to<JsonArray>());
     _fmtuner->StationsJson(doc["bands"].to<JsonArray>());
+    _fmtuner->ScanJson(doc["scan"].to<JsonObject>());
 
     String json;
     serializeJson(doc, json);
@@ -813,6 +823,40 @@ void Radio::PlayStation(const String &list, const String &name, const String &va
     ExecuteCommand(static_cast<Command>('a' + band));
     if(_player == _fmtuner)
         _fmtuner->TuneTo((uint16_t)frequency);
+}
+
+void Radio::ScanBand(const String &list)
+{
+    if(OTAOnly || !setupdone)
+        return;
+
+    pmLogging.LogLn("Web: scan " + list);
+
+    if(list.length() == 0)
+    {
+        // Loop() switches back to what was playing
+        _fmtuner->CancelScan();
+        return;
+    }
+
+    int band = _fmtuner->BandIndex(list);
+    if(band < 0 || _fmtuner->Scanning())
+        return;
+
+    uint8_t before = _currentInput;
+
+    // The input buttons LW .. FM are the bands 0 .. 5
+    ExecuteCommand(static_cast<Command>('a' + band));
+
+    if(_player == _fmtuner && _fmtuner->StartScan())
+    {
+        _scanActive = true;
+        _scanReturnInput = before;
+    }
+    else if(_currentInput != before)
+    {
+        SwitchInput(before);
+    }
 }
 
 String Radio::buildWebState()

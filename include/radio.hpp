@@ -124,6 +124,9 @@ class Radio
         void publishStations();
         bool _stationsPublished = false;
         uint32_t _stationsVersion = 0;
+        // A band scan started from the web page, and the input to return to
+        bool _scanActive = false;
+        uint8_t _scanReturnInput = 0;
         void scanI2C();
         void updatePresetLed();
 
@@ -140,6 +143,8 @@ class Radio
         // band), or play one of its entries without storing it
         void SaveStations(const String &list, const String &json);
         void PlayStation(const String &list, const String &name, const String &value);
+        // Scans a tuner band for its catalogue. An empty list stops the scan.
+        void ScanBand(const String &list);
 
         void SwitchInput(uint8_t newinput);
         void ShowPercentage(int value, int max);

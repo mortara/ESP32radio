@@ -330,6 +330,7 @@ void FMTuner4735::WebState(JsonObject out)
     out["offset"] = _freqOffset;
     out["chip"] = _chipInfo;
     out["seek"] = _seekmode == Seek::Off ? 0 : (_seekmode == Seek::Up ? 1 : -1);
+    out["scan"] = _scan != Scan::Off;
     out["volume"] = _volume;
     out["volumeMax"] = 63;
     out["preset"] = _current_station_preset;
@@ -392,6 +393,293 @@ void FMTuner4735::stopSeek()
 
     _seekHolding = false;
     _seekmode = Seek::Off;
+
+    // Everything that stops a seek also ends a band scan: tuning, a preset
+    // button, another band, switching the tuner off
+    if(_scan != Scan::Off)
+        finishScan(_scanStopAs);
+}
+
+// ---------------------------------------------------------------------------
+// Band scan
+// ---------------------------------------------------------------------------
+
+bool FMTuner4735::StartScan()
+{
+    if(!_active || !_running || !bandValid() || _currentBand >= EditableBands)
+        return false;
+
+    stopSeek();
+
+    const Band &b = _bands[_currentBand];
+    pmLogging.LogLn("Band scan of " + String(b.bandName) + " started");
+
+    _scanBand = _currentBand;
+    _scanReturnFreq = currentFrequency;
+    _scanEntries.clear();
+    _scanResult = ScanEnd::None;
+    _scanStopAs = ScanEnd::Interrupted;
+
+    // From the lower end of the band, on the channel raster
+    setFrequency(RadioLogic::SnapToRaster(b.minimumFreq, _seekSpacing, b.minimumFreq, b.maximumFreq));
+    previousFrequency = currentFrequency;
+
+    _presetsVersion++;
+    scanSeek(millis());
+    return true;
+}
+
+void FMTuner4735::CancelScan()
+{
+    if(_scan == Scan::Off)
+        return;
+
+    _scanStopAs = ScanEnd::Cancelled;
+    stopSeek();
+}
+
+// Lets the chip search the next station upwards. Without wrap around, so the
+// search ends at the upper end of the band.
+void FMTuner4735::scanSeek(unsigned long now)
+{
+    clearRDS();
+
+    _radio->getStatus(1, 0);
+    _radio->seekStation(1, 0);
+
+    _scan = Scan::Searching;
+    _seekSearching = true;
+    _seekSearchSince = _seekPollTimer = now;
+}
+
+void FMTuner4735::scanLoop(unsigned long now)
+{
+    if(_scan == Scan::Off || !bandValid())
+        return;
+
+    const Band &b = _bands[_currentBand];
+
+    if(_scan == Scan::Searching)
+    {
+        if(now - _seekPollTimer < SeekPollMs)
+            return;
+
+        _seekPollTimer = now;
+
+        // Follow the search on the dial. This is not a manual frequency change.
+        _radio->getStatus(0, 0);
+        uint16_t frequency = _radio->StatusFrequency();
+        if(frequency != currentFrequency)
+        {
+            currentFrequency = frequency;
+            FrequencyIndicator.SetValue(currentFrequency);
+        }
+        previousFrequency = currentFrequency;
+
+        if(!_radio->getTuneCompleteTriggered())
+        {
+            if(now - _seekSearchSince > SeekTimeoutMs)
+            {
+                pmLogging.LogLn("Band scan: the chip does not answer");
+                _scanStopAs = ScanEnd::Failed;
+                stopSeek();
+            }
+            return;
+        }
+
+        bool found = _radio->getStatusValid();
+
+        // Acknowledge the end of the search
+        _radio->getStatus(1, 0);
+        _seekSearching = false;
+
+        // Nothing more up to the end of the band. A frequency that is not
+        // above the last find would mean the chip started over.
+        if(!found || (!_scanEntries.empty() && frequency <= _scanEntries.back().freq))
+        {
+            finishScan(ScanEnd::Done);
+            return;
+        }
+
+        // Stay for a moment: the signal settles, and FM stations send their name
+        clearRDS();
+        _radio->ForgetStationName();
+        _lastRDSUpdate = now;
+        _scanName = "";
+        _scanListenSince = _scanNameSince = now;
+        _scan = Scan::Listening;
+        return;
+    }
+
+    // Listening
+    unsigned long listened = now - _scanListenSince;
+    bool done;
+
+    if(b.bandType == FM_BAND_TYPE)
+    {
+        if(RDSStationName != _scanName)
+        {
+            _scanName = RDSStationName;
+            _scanNameSince = now;
+        }
+
+        done = (_scanName.length() > 0 && now - _scanNameSince >= ScanNameSettleMs)
+            || listened >= (_rdsPi != 0 ? ScanListenMaxMs : ScanListenNoRdsMs);
+    }
+    else
+    {
+        done = listened >= ScanListenAmMs;
+    }
+
+    if(!done)
+        return;
+
+    readSignal();
+    _lastSignalUpdate = now;
+
+    RadioLogic::CatalogEntry entry;
+    entry.freq = currentFrequency;
+    entry.rssi = _rssi;
+    entry.snr = _snr;
+    memset(entry.name, 0, sizeof(entry.name));
+    memcpy(entry.name, _scanName.c_str(), std::min<size_t>(_scanName.length(), sizeof(entry.name)));
+
+    _scanEntries.push_back(entry);
+    _presetsVersion++;
+
+    pmLogging.LogLn("Band scan: " + String(entry.freq) + " RSSI: " + String(entry.rssi) + " SNR: " + String(entry.snr) + " " + _scanName);
+
+    if(_scanEntries.size() >= CatalogMax)
+        finishScan(ScanEnd::Done);
+    else
+        scanSeek(now);
+}
+
+// Only a complete scan replaces the catalogue of the band
+void FMTuner4735::finishScan(ScanEnd result)
+{
+    if(_scan == Scan::Off)
+        return;
+
+    _scan = Scan::Off;
+    _scanStopAs = ScanEnd::Interrupted;
+
+    uint8_t band = (uint8_t)_scanBand;
+
+    if(result == ScanEnd::Done)
+    {
+        // Without a valid clock the catalogue has no date
+        time_t t = time(nullptr);
+
+        _catalog[band] = _scanEntries;
+        _catalogTime[band] = t > 1704067200 ? (uint32_t)t : 0;
+        _catalogLoaded[band] = true;
+
+        // It stays usable until the next restart even if it could not be stored
+        if(!storeCatalog(band))
+            result = ScanEnd::NotSaved;
+    }
+
+    pmLogging.LogLn("Band scan ended (" + String((int)result) + "), " + String(_scanEntries.size()) + " stations");
+
+    _scanEntries.clear();
+    _scanResult = result;
+    _presetsVersion++;
+
+    // Back to where the radio was
+    if(bandValid() && _currentBand == band)
+    {
+        setFrequency(_scanReturnFreq);
+        previousFrequency = currentFrequency;
+        clearRDS();
+        _lastRDSUpdate = millis();
+    }
+}
+
+void FMTuner4735::loadCatalog(uint8_t bandIdx)
+{
+    if(bandIdx >= EditableBands || _catalogLoaded[bandIdx])
+        return;
+
+    _catalogLoaded[bandIdx] = true;
+
+    const Band &b = _bands[bandIdx];
+
+    Preferences prefs;
+    String prefname = "radio_tuner_" + String(b.bandName);
+    if(!prefs.begin(prefname.c_str(), false))
+        return;
+
+    size_t size = prefs.isKey("CATALOG") ? prefs.getBytesLength("CATALOG") : 0;
+    if(size >= RadioLogic::CatalogHeaderSize && size <= RadioLogic::CatalogHeaderSize + CatalogMax * RadioLogic::CatalogEntrySize)
+    {
+        std::vector<uint8_t> data(size);
+        std::vector<RadioLogic::CatalogEntry> entries(CatalogMax);
+        uint32_t when = 0;
+
+        if(prefs.getBytes("CATALOG", data.data(), size) == size)
+        {
+            int count = RadioLogic::CatalogUnpack(data.data(), size, b.minimumFreq, b.maximumFreq, entries.data(), CatalogMax, when);
+            if(count >= 0)
+            {
+                entries.resize(count);
+                _catalog[bandIdx] = std::move(entries);
+                _catalogTime[bandIdx] = when;
+            }
+        }
+    }
+
+    prefs.end();
+}
+
+bool FMTuner4735::storeCatalog(uint8_t bandIdx)
+{
+    const std::vector<RadioLogic::CatalogEntry> &entries = _catalog[bandIdx];
+
+    std::vector<uint8_t> data(RadioLogic::CatalogHeaderSize + entries.size() * RadioLogic::CatalogEntrySize);
+    size_t size = RadioLogic::CatalogPack(entries.data(), (uint8_t)entries.size(), _catalogTime[bandIdx], data.data(), data.size());
+
+    Preferences prefs;
+    String prefname = "radio_tuner_" + String(_bands[bandIdx].bandName);
+    if(size == 0 || !prefs.begin(prefname.c_str(), false))
+    {
+        pmLogging.LogLn("Could not open " + prefname + " for the catalogue");
+        return false;
+    }
+
+    bool ok = prefs.putBytes("CATALOG", data.data(), size) == size;
+    prefs.end();
+
+    if(!ok)
+        pmLogging.LogLn("Could not store the catalogue of " + String(_bands[bandIdx].bandName));
+
+    return ok;
+}
+
+// One station is [frequency, RSSI, SNR, name]
+void FMTuner4735::catalogJson(JsonArray out, const std::vector<RadioLogic::CatalogEntry> &entries)
+{
+    for(const RadioLogic::CatalogEntry &e : entries)
+    {
+        char name[17];
+        RadioLogic::RdsNameToUtf8(e.name, sizeof(e.name), name, sizeof(name));
+
+        JsonArray station = out.add<JsonArray>();
+        station.add(e.freq);
+        station.add(e.rssi);
+        station.add(e.snr);
+        station.add(String(name));
+    }
+}
+
+void FMTuner4735::ScanJson(JsonObject out)
+{
+    static const char *states[] = {"idle", "done", "cancelled", "cancelled", "failed", "nosave"};
+
+    out["band"] = (_scanBand >= 0 && _scanBand < EditableBands) ? _bands[_scanBand].bandName : "";
+    out["state"] = _scan != Scan::Off ? "running" : states[(uint8_t)_scanResult];
+
+    catalogJson(out["stations"].to<JsonArray>(), _scanEntries);
 }
 
 // Seek works as a scan: the chip searches the next station, the tuner stays
@@ -688,6 +976,12 @@ void FMTuner4735::StationsJson(JsonArray out)
         JsonArray presets = band["presets"].to<JsonArray>();
         for(uint8_t n = 0; n < Config::PRESET_COUNT; n++)
             presets.add(list[n]);
+
+        // What the last band scan found
+        loadCatalog(i);
+        JsonObject catalog = band["catalog"].to<JsonObject>();
+        catalog["time"] = _catalogTime[i];
+        catalogJson(catalog["stations"].to<JsonArray>(), _catalog[i]);
     }
 }
 
@@ -926,6 +1220,7 @@ void FMTuner4735::Loop()
     }
 
     seekLoop(now);
+    scanLoop(now);
 
     // The dial tunes
     if(now - _lastRotaryRead > 100UL)

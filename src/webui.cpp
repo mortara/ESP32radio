@@ -147,6 +147,32 @@ namespace
         request->send(204);
     }
 
+    // list=<band> starts a band scan, stop=1 ends the running one
+    void handleStationsScan(AsyncWebServerRequest *request)
+    {
+        if(!sameOrigin(request))
+        {
+            request->send(403, "text/plain", "Forbidden");
+            return;
+        }
+
+        String list;
+        bool stop = request->hasParam("stop", true);
+        if(!stop && (!formField(request, "list", 8, list) || list.length() == 0))
+        {
+            request->send(400, "text/plain", "Bad request");
+            return;
+        }
+
+        if(!UiQueue.Post([list]() { _radio.ScanBand(list); }))
+        {
+            request->send(503, "text/plain", "Busy");
+            return;
+        }
+
+        request->send(204);
+    }
+
     void handleState(AsyncWebServerRequest *request)
     {
         s_lastRequest = millis();
@@ -237,6 +263,7 @@ namespace WebUi
         pmCommonLib.WebServer.RegisterOn("/api/stations", handleStations);
         pmCommonLib.WebServer.RegisterOn("/api/stations-save", handleStationsSave, HTTP_POST);
         pmCommonLib.WebServer.RegisterOn("/api/stations-play", handleStationsPlay, HTTP_POST);
+        pmCommonLib.WebServer.RegisterOn("/api/stations-scan", handleStationsScan, HTTP_POST);
     }
 
     bool Wanted()
