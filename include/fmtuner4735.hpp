@@ -35,6 +35,18 @@ class Si4735Chip : public SI4735
         // The library keeps the RDS station name across a frequency change
         void ForgetStationName() { clearRdsBuffer0A(); }
 
+        // The name arrives in four parts of two characters. True once all of
+        // them have been received since ForgetStationName().
+        bool StationNameComplete() const
+        {
+            for(uint8_t i = 0; i < 8; i++)
+            {
+                if(rds_buffer0A[i] == 0)
+                    return false;
+            }
+            return true;
+        }
+
         // Frequency of the last getStatus(). Unlike getFrequency() this does
         // not cancel a running station search.
         uint16_t StatusFrequency()
@@ -229,11 +241,28 @@ class FMTuner4735 : public Player
         static const uint8_t CatalogMax = 60;
         // Stay on a found station: AM, FM without RDS, FM at most
         static const unsigned long ScanListenAmMs = 1500UL;
-        static const unsigned long ScanListenNoRdsMs = 3000UL;
-        static const unsigned long ScanListenMaxMs = 6000UL;
-        // The RDS station name counts once it has not changed for this long
-        // (the name arrives in four parts, and a lost part repeats after about a second)
-        static const unsigned long ScanNameSettleMs = 2000UL;
+        static const unsigned long ScanListenNoRdsMs = 4000UL;
+        static const unsigned long ScanListenMaxMs = 12000UL;
+        // The RDS station name counts once all of its parts have arrived and
+        // it has not changed for this long
+        static const unsigned long ScanNameSettleMs = 1000UL;
+
+        // What counts as a station (dBuV, dB), for the search of the chip
+        // and for the band scan. Measured here on FM: empty channels have up
+        // to 5 dBuV and 0 dB, the weakest station worth listening to 20 dBuV
+        // and 16 dB. The chip's defaults (20 and 3) miss stations right at
+        // 20 dBuV. A station 50 kHz beside the channel shows an offset of
+        // 40 kHz and more.
+        static const uint8_t FmSeekRssi = 10;
+        static const uint8_t FmSeekSnr = 6;
+        static const int8_t FmSeekMaxOffset = 25;
+        // AM: the defaults of the chip, not measured
+        static const uint8_t AmSeekRssi = 25;
+        static const uint8_t AmSeekSnr = 5;
+        // After tuning to a channel the measurement needs this long
+        static const unsigned long ScanSettleFmMs = 100UL;
+        static const unsigned long ScanSettleAmMs = 150UL;
+        unsigned long _scanStepAt = 0;
 
         Scan _scan = Scan::Off;
         ScanEnd _scanResult = ScanEnd::None;
@@ -244,13 +273,15 @@ class FMTuner4735 : public Player
         unsigned long _scanListenSince = 0;
         unsigned long _scanNameSince = 0;
         String _scanName;
+        bool _scanRdsSeen = false;
 
         // Catalogues of the bands, read from flash when first needed
         std::vector<RadioLogic::CatalogEntry> _catalog[EditableBands];
         uint32_t _catalogTime[EditableBands] = {0};
         bool _catalogLoaded[EditableBands] = {false};
 
-        void scanSeek(unsigned long now);
+        void scanStep(uint16_t frequency);
+        void scanNext();
         void scanLoop(unsigned long now);
         void finishScan(ScanEnd result);
         void loadCatalog(uint8_t bandIdx);

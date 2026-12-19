@@ -18,8 +18,11 @@ Suchlauf über das ganze Band. Gestartet wird nur von der Stationsseite.
 - Der Suchlauf schaltet das Radio auf das Band, beginnt am unteren Bandende und
   lässt den Chip ohne Umlauf bis zum oberen Ende suchen. Jeder Fund wird mit
   Frequenz, Pegel (RSSI) und Rauschabstand (SNR) gemerkt.
-- UKW: pro Fund wird auf den RDS-Namen gewartet. Weiter geht es, sobald der Name
-  2 s unverändert ist, spätestens nach 6 s (ohne RDS nach 3 s).
+- UKW: pro Fund wird auf den RDS-Namen gewartet. Weiter geht es, sobald alle vier Teile
+  des Namens da sind und er 1 s unverändert ist, spätestens nach 12 s (ohne RDS
+  nach 4 s). Ein unvollständiger Name wird nicht gespeichert. Suchschwelle des
+  Chips auf UKW: 10 dBµV Pegel, 6 dB Rauschabstand (gemessen: leere Kanäle bis
+  5 dBµV / 0 dB).
   AM-Bänder: 1,5 s je Fund, keine Namen.
 - Der Ton bleibt an.
 - Die Seite zeigt Fortschritt und die wachsende Liste; „Abbrechen“ beendet den Lauf.
@@ -45,6 +48,14 @@ Suchlauf über das ganze Band. Gestartet wird nur von der Stationsseite.
    Schwelle, aber langsam (UKW 200 Kanäle) und eigene Schwellen nötig.
 3. Katalog nur im RAM oder im Browser: weniger Code, aber nach Neustart bzw.
    in einem anderen Browser weg.
+
+**Nachtrag nach dem Test am Gerät:** Ansatz 1 hat sich nicht bewährt. Der
+Suchlauf des Chips übersprang bei jedem Lauf andere Sender, auch starke.
+Der Katalog-Suchlauf fährt deshalb jeden Kanal des Rasters selbst an (Ansatz 2),
+stumm, und misst Pegel, Rauschabstand und auf UKW die Frequenzablage
+(höchstens 25 kHz). Von zwei Nachbarkanälen zählt der mit dem besseren
+Rauschabstand. UKW dauert so etwa 1:45 min. Die AM-Schwellen (25 dBµV, 5 dB)
+sind die Vorgaben des Chips und nicht gemessen.
 
 ## Umsetzung
 

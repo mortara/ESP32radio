@@ -208,6 +208,8 @@ void FMTuner4735::applyBand(uint8_t bandIdx)
         _seekSpacing = tabFmStep[0];
         _radio->setSeekFmLimits(b.minimumFreq, b.maximumFreq);
         _radio->setSeekFmSpacing(_seekSpacing);
+        _radio->setSeekFmRssiThreshold(FmSeekRssi);
+        _radio->setSeekFmSNRThreshold(FmSeekSnr);
 
         _smallstep = tabFmStep[0];
         _step = tabFmStep[1];
@@ -420,12 +422,11 @@ bool FMTuner4735::StartScan()
     _scanResult = ScanEnd::None;
     _scanStopAs = ScanEnd::Interrupted;
 
-    // From the lower end of the band, on the channel raster
-    setFrequency(RadioLogic::SnapToRaster(b.minimumFreq, _seekSpacing, b.minimumFreq, b.maximumFreq));
-    previousFrequency = currentFrequency;
-
+    // Channel by channel from the lower end of the band. Quiet in between,
+    // every channel would be a burst of noise.
     _presetsVersion++;
-    scanSeek(millis());
+    _radio->setAudioMute(true);
+    scanStep(RadioLogic::SnapToRaster(b.minimumFreq, _seekSpacing, b.minimumFreq, b.maximumFreq));
     return true;
 }
 
@@ -438,74 +439,80 @@ void FMTuner4735::CancelScan()
     stopSeek();
 }
 
-// Lets the chip search the next station upwards. Without wrap around, so the
-// search ends at the upper end of the band.
-void FMTuner4735::scanSeek(unsigned long now)
+// Tunes to a channel, scanLoop() measures it once the chip has settled.
+// This is not a manual frequency change.
+void FMTuner4735::scanStep(uint16_t frequency)
 {
-    clearRDS();
-
-    _radio->getStatus(1, 0);
-    _radio->seekStation(1, 0);
+    setFrequency(frequency);
+    previousFrequency = currentFrequency;
 
     _scan = Scan::Searching;
-    _seekSearching = true;
-    _seekSearchSince = _seekPollTimer = now;
+    _scanStepAt = millis();
 }
 
+// On to the next channel of the raster, or the end of the band
+void FMTuner4735::scanNext()
+{
+    const Band &b = _bands[_currentBand];
+    uint32_t next = (uint32_t)currentFrequency + _seekSpacing;
+
+    if(next > b.maximumFreq || _scanEntries.size() >= CatalogMax)
+        finishScan(ScanEnd::Done);
+    else
+        scanStep((uint16_t)next);
+}
+
+// The scan measures every channel itself. The search of the chip is faster,
+// but it skipped different stations on every run, strong ones included.
 void FMTuner4735::scanLoop(unsigned long now)
 {
     if(_scan == Scan::Off || !bandValid())
         return;
 
     const Band &b = _bands[_currentBand];
+    bool fm = b.bandType == FM_BAND_TYPE;
 
     if(_scan == Scan::Searching)
     {
-        if(now - _seekPollTimer < SeekPollMs)
+        if(now - _scanStepAt < (fm ? ScanSettleFmMs : ScanSettleAmMs))
             return;
 
-        _seekPollTimer = now;
+        readSignal();
+        _lastSignalUpdate = now;
+        SignalIndicator.SetValue(_rssi);
 
-        // Follow the search on the dial. This is not a manual frequency change.
-        _radio->getStatus(0, 0);
-        uint16_t frequency = _radio->StatusFrequency();
-        if(frequency != currentFrequency)
-        {
-            currentFrequency = frequency;
-            FrequencyIndicator.SetValue(currentFrequency);
-        }
-        previousFrequency = currentFrequency;
+        // A station next to the channel also has level, but is off centre
+        bool station = fm ? (_rssi >= FmSeekRssi && _snr >= FmSeekSnr && abs(_freqOffset) <= FmSeekMaxOffset)
+                          : (_rssi >= AmSeekRssi && _snr >= AmSeekSnr);
 
-        if(!_radio->getTuneCompleteTriggered())
+        // A strong station is also heard on the channel beside it: the
+        // better one of two neighbours is the station
+        if(station && !_scanEntries.empty() && (uint32_t)_scanEntries.back().freq + _seekSpacing == currentFrequency)
         {
-            if(now - _seekSearchSince > SeekTimeoutMs)
+            if(_snr > _scanEntries.back().snr)
             {
-                pmLogging.LogLn("Band scan: the chip does not answer");
-                _scanStopAs = ScanEnd::Failed;
-                stopSeek();
+                _scanEntries.pop_back();
+                _presetsVersion++;
             }
-            return;
+            else
+            {
+                station = false;
+            }
         }
 
-        bool found = _radio->getStatusValid();
-
-        // Acknowledge the end of the search
-        _radio->getStatus(1, 0);
-        _seekSearching = false;
-
-        // Nothing more up to the end of the band. A frequency that is not
-        // above the last find would mean the chip started over.
-        if(!found || (!_scanEntries.empty() && frequency <= _scanEntries.back().freq))
+        if(!station)
         {
-            finishScan(ScanEnd::Done);
+            scanNext();
             return;
         }
 
-        // Stay for a moment: the signal settles, and FM stations send their name
+        // Stay for a moment: FM stations send their name
         clearRDS();
         _radio->ForgetStationName();
+        _radio->setAudioMute(false);
         _lastRDSUpdate = now;
         _scanName = "";
+        _scanRdsSeen = false;
         _scanListenSince = _scanNameSince = now;
         _scan = Scan::Listening;
         return;
@@ -515,7 +522,7 @@ void FMTuner4735::scanLoop(unsigned long now)
     unsigned long listened = now - _scanListenSince;
     bool done;
 
-    if(b.bandType == FM_BAND_TYPE)
+    if(fm)
     {
         if(RDSStationName != _scanName)
         {
@@ -523,8 +530,19 @@ void FMTuner4735::scanLoop(unsigned long now)
             _scanNameSince = now;
         }
 
-        done = (_scanName.length() > 0 && now - _scanNameSince >= ScanNameSettleMs)
-            || listened >= (_rdsPi != 0 ? ScanListenMaxMs : ScanListenNoRdsMs);
+        bool complete = _radio->StationNameComplete();
+
+        // Does the station send RDS at all? (The status of the first moment
+        // may still be the one of the station before.)
+        if(listened > 500UL && _radio->getRdsSync())
+            _scanRdsSeen = true;
+
+        done = (complete && _scanName.length() > 0 && now - _scanNameSince >= ScanNameSettleMs)
+            || listened >= (_scanRdsSeen ? ScanListenMaxMs : ScanListenNoRdsMs);
+
+        // Half a name is worse than none
+        if(done && !complete)
+            _scanName = "";
     }
     else
     {
@@ -549,12 +567,9 @@ void FMTuner4735::scanLoop(unsigned long now)
 
     pmLogging.LogLn("Band scan: " + String(entry.freq) + " RSSI: " + String(entry.rssi) + " SNR: " + String(entry.snr) + " " + _scanName);
 
-    if(_scanEntries.size() >= CatalogMax)
-        finishScan(ScanEnd::Done);
-    else
-        scanSeek(now);
+    _radio->setAudioMute(true);
+    scanNext();
 }
-
 // Only a complete scan replaces the catalogue of the band
 void FMTuner4735::finishScan(ScanEnd result)
 {
@@ -593,6 +608,7 @@ void FMTuner4735::finishScan(ScanEnd result)
         previousFrequency = currentFrequency;
         clearRDS();
         _lastRDSUpdate = millis();
+        _radio->setAudioMute(false);
     }
 }
 
