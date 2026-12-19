@@ -52,8 +52,8 @@ ESP  |   Device                 |         Lolin S3 Pin
 22   |  I2C 1 SCL                 |     41
 23   |  VS1053 MOSI               |     18
 24   |                            |
-25   |  Signal meter (PWM)        |     not connected
-26   |  Frequency meter (PWM)     |     not connected
+25   |                            |
+26   |                            |
 27   |  Speaker Relais            |     21
 28   |  Fan                       |     10
 29   |                            |
@@ -70,8 +70,20 @@ ESP  |   Device                 |         Lolin S3 Pin
 40   |                            |
 
 All pin assignments and I2C addresses are defined in one place: `include/pins.h`.
-The two analog meters are driven by PWM (the ESP32-S3 has no DAC); set their pins
-there to enable them.
+
+# Analog meters
+
+The three meters of the front are driven by an MCP4728 DAC (I2C address 0x60, on
+either bus), each through a small circuit that scales 0 V..supply voltage to the meter:
+
+Output | Meter     | Shows
+-------|-----------|------
+VA     | signal    | field strength of the station (tuner), WiFi level (internet radio)
+VB     | tuning    | FM: how far the dial is off the station, in the middle when tuned exactly
+VC     | frequency | position in the band, following the printed scales
+
+Trim them with `Meters::*_DAC_START` / `*_DAC_END` in `include/pins.h`. The command
+`m` holds all three at the start, the middle and the end of their scales for that.
 
 # I2C devices
 
@@ -88,6 +100,7 @@ Bus | Address | Device
 2   | 0x23    | Preselect buttons (PCF8574)
 2   | 0x24    | Channel relais (PCF8574)
 2   | 0x25    | Channel buttons (PCF8574)
+1 or 2 | 0x60 | MCP4728 (analog meters)
 
 # Building
 

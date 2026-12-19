@@ -133,6 +133,7 @@ uint8_t FMTuner4735::Start()
     pmLogging.LogLn("FMTuner start ...");
 
     SignalIndicator.SetRange(0, SignalMeterMax);
+    TuningIndicator.SetRange(-TuningMeterMaxOffset, TuningMeterMaxOffset);
 
     // Stop() powers the chip down, which loses all settings: apply the band again
     _running = true;
@@ -157,6 +158,11 @@ void FMTuner4735::Stop()
 
     powerDown();
     _running = false;
+
+    // No station any more: signal to the start, tuning to the middle
+    _rssi = _snr = 0;
+    _freqOffset = 0;
+    updateMeters();
 }
 
 void FMTuner4735::powerDown()
@@ -244,7 +250,7 @@ void FMTuner4735::applyBand(uint8_t bandIdx)
 
     _currentBand = (int8_t)bandIdx;
 
-    FrequencyIndicator.SetRange(b.minimumFreq, b.maximumFreq);
+    setDialRange();
 
     LoadPresets();
 
@@ -479,7 +485,7 @@ void FMTuner4735::scanLoop(unsigned long now)
 
         readSignal();
         _lastSignalUpdate = now;
-        SignalIndicator.SetValue(_rssi);
+        updateMeters();
 
         // A station next to the channel also has level, but is off centre
         bool station = fm ? (_rssi >= FmSeekRssi && _snr >= FmSeekSnr && abs(_freqOffset) <= FmSeekMaxOffset)
@@ -761,6 +767,7 @@ void FMTuner4735::seekLoop(unsigned long now)
     }
 
     readSignal();
+    updateMeters();
     pmLogging.LogLn("Seek: station at " + String(currentFrequency) + " RSSI: " + String(_rssi) + " SNR: " + String(_snr));
 
     _seekHolding = true;
@@ -786,6 +793,41 @@ void FMTuner4735::readSignal()
         _stereo = false;
         _blend = _multipath = 0;
         _freqOffset = 0;
+    }
+}
+
+// Signal meter: field strength. Tuning meter: where the dial is relative to
+// the station, in the middle when it is tuned exactly.
+void FMTuner4735::updateMeters()
+{
+    SignalIndicator.SetValue(_rssi);
+
+    // The chip reports the offset of the station from the tuned frequency:
+    // tuned too low gives a positive offset, the needle goes to "-".
+    // (_freqOffset is 0 on AM, where the chip does not measure it.)
+    TuningIndicator.SetValue(_rssi >= TuningMeterMinRssi ? -_freqOffset : 0);
+}
+
+// The frequency meter follows the scales printed on it. The short wave
+// scales are not those of the bands here, there it runs over the whole band.
+void FMTuner4735::setDialRange()
+{
+    const Band &b = _bands[_currentBand];
+
+    switch(b.bandType)
+    {
+        case FM_BAND_TYPE:
+            FrequencyIndicator.SetRange(DialFmMin, DialFmMax);
+            break;
+        case MW_BAND_TYPE:
+            FrequencyIndicator.SetRange(DialMwMin, DialMwMax);
+            break;
+        case LW_BAND_TYPE:
+            FrequencyIndicator.SetRange(DialLwMin, DialLwMax);
+            break;
+        default:
+            FrequencyIndicator.SetRange(b.minimumFreq, b.maximumFreq);
+            break;
     }
 }
 
@@ -1237,10 +1279,10 @@ void FMTuner4735::Loop()
     }
 
     // While the chip searches a station it is only asked for the tune status
-    if(!_seekSearching && now - _lastSignalUpdate > 1000UL)
+    if(!_seekSearching && now - _lastSignalUpdate > SignalPollMs)
     {
         readSignal();
-        SignalIndicator.SetValue(_rssi);
+        updateMeters();
         _lastSignalUpdate = now;
     }
 

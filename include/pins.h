@@ -39,10 +39,27 @@ namespace Pins
     constexpr int ROTARY_CCW = 48;
     constexpr int ROTARY_SWITCH = 14;
 
-    // Analog meters, driven by PWM. -1 = not connected.
-    // (The ESP32-S3 has no DAC; the old DAC pins 25/26 do not exist on it.)
-    constexpr int FREQUENCY_METER = -1;
-    constexpr int SIGNAL_METER = -1;
+}
+
+// The three analog meters of the front, driven by an MCP4728 DAC. The chip
+// may be on either I2C bus, it is searched on both.
+namespace Meters
+{
+    // Output of the MCP4728: 0 = VA, 1 = VB, 2 = VC, 3 = VD (unused)
+    constexpr int SIGNAL_CHANNEL = 0;
+    constexpr int TUNING_CHANNEL = 1;
+    constexpr int FREQUENCY_CHANNEL = 2;
+
+    // Trimming: the DAC values (0..4095 = 0 V..supply voltage) that put the
+    // needle on the start and on the end of the scale. Command 'm' holds all
+    // meters at the start, the middle and the end to find them. With START
+    // larger than END a meter runs the other way round.
+    constexpr uint16_t SIGNAL_DAC_START = 0;
+    constexpr uint16_t SIGNAL_DAC_END = 4095;
+    constexpr uint16_t TUNING_DAC_START = 0;      // "-" end
+    constexpr uint16_t TUNING_DAC_END = 4095;     // "+" end
+    constexpr uint16_t FREQUENCY_DAC_START = 0;
+    constexpr uint16_t FREQUENCY_DAC_END = 4095;
 }
 
 namespace I2CAddress
@@ -59,6 +76,9 @@ namespace I2CAddress
     constexpr uint8_t PRESELECT_BUTTONS = 0x23;
     constexpr uint8_t CHANNEL_RELAIS = 0x24;
     constexpr uint8_t CHANNEL_BUTTONS = 0x25;
+
+    // Bus 1 or 2
+    constexpr uint8_t METER_DAC = 0x60;
 }
 
 namespace Config
@@ -85,8 +105,10 @@ namespace Config
     constexpr uint32_t I2C1_FREQUENCY = 10000;
 
     // Fan control for the rectifier bridge
-    constexpr float FAN_ON_TEMPERATURE = 45.0f;
-    constexpr float FAN_OFF_TEMPERATURE = 40.0f;
+    // Wide band on purpose: with only 5 K between the two the fan
+    // switched on and off every few minutes.
+    constexpr float FAN_ON_TEMPERATURE = 48.0f;
+    constexpr float FAN_OFF_TEMPERATURE = 38.0f;
 
     // Main loop watchdog: the device restarts if the loop hangs this long
     constexpr uint32_t LOOP_WATCHDOG_MS = 15000;

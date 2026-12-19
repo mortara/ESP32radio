@@ -116,6 +116,39 @@ inline uint32_t ScaleToDuty(int32_t value, int32_t minimum, int32_t maximum, uin
     return (uint32_t)(((int64_t)(value - minimum) * (int64_t)maxDuty) / (int64_t)(maximum - minimum));
 }
 
+// Maps value from [minimum, maximum] to [outStart, outEnd], clamped at both
+// ends. outStart may be larger than outEnd, the output then runs backwards.
+inline int32_t ScaleToRange(int32_t value, int32_t minimum, int32_t maximum, int32_t outStart, int32_t outEnd)
+{
+    if (maximum <= minimum || value <= minimum)
+        return outStart;
+
+    if (value >= maximum)
+        return outEnd;
+
+    return outStart + (int32_t)(((int64_t)(value - minimum) * (int64_t)(outEnd - outStart)) / (int64_t)(maximum - minimum));
+}
+
+// ---- MCP4728: 4 channel 12 bit DAC that drives the analog meters ----------
+
+static const uint16_t Mcp4728MaxValue = 4095;
+static const uint8_t Mcp4728Channels = 4;
+
+// The three bytes of a "multi-write" command, which sets the output of one
+// channel (0 = A .. 3 = D) at once and leaves the EEPROM of the chip alone.
+// Reference is the supply voltage, so the output runs from 0 V to VDD.
+inline void Mcp4728MultiWrite(uint8_t channel, uint16_t value, uint8_t out[3])
+{
+    if (value > Mcp4728MaxValue)
+        value = Mcp4728MaxValue;
+
+    // 0 1 0 0 0 DAC1 DAC0 UDAC, UDAC = 0: the output follows without LDAC
+    out[0] = (uint8_t)(0x40 | ((channel & 0x03) << 1));
+    // VREF PD1 PD0 Gx D11..D8: reference VDD, powered up, gain 1
+    out[1] = (uint8_t)((value >> 8) & 0x0F);
+    out[2] = (uint8_t)(value & 0xFF);
+}
+
 // Debouncing and edge detection for up to 8 buttons read as one bit mask.
 //
 // Update() is fed the raw state (bit set = button down) and returns the bits

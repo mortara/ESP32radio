@@ -89,6 +89,22 @@ class FMTuner4735 : public Player
         // Full scale of the signal meter (dBuV)
         static const uint8_t SignalMeterMax = 80;
 
+        // Tuning meter (FM only): the needle is at the end of the scale with
+        // the station this far off (kHz) ...
+        static const int8_t TuningMeterMaxOffset = 60;
+        // ... and stays in the middle below this level (dBuV), because noise
+        // has a random offset
+        static const uint8_t TuningMeterMinRssi = 12;
+
+        // How often level and offset are read for the meters
+        static const unsigned long SignalPollMs = 300UL;
+
+        // The scales printed on the frequency meter, where they differ from
+        // the limits of the band (LW and MW in kHz, FM in 10 kHz)
+        static const uint16_t DialLwMin = 150, DialLwMax = 350;
+        static const uint16_t DialMwMin = 540, DialMwMax = 1600;
+        static const uint16_t DialFmMin = 8800, DialFmMax = 10800;
+
         Si4735Chip *_radio = nullptr;
         bool _active = false;       // tuner chip found
         bool _running = false;      // tuner is the current audio source
@@ -223,6 +239,8 @@ class FMTuner4735 : public Player
         void clearRDS();
         void checkRDS();
         void readSignal();
+        void updateMeters();
+        void setDialRange();
 
         void SaveCurrentChannel(uint8_t preset);
         void SavePresets();

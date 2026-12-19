@@ -104,6 +104,62 @@ void test_scale_to_duty(void)
     TEST_ASSERT_EQUAL_UINT32(0, ScaleToDuty(5, 10, 10, 255));
 }
 
+// --- Analog meters -------------------------------------------------------------
+
+void test_scale_to_range(void)
+{
+    TEST_ASSERT_EQUAL_INT32(0, ScaleToRange(8800, 8800, 10800, 0, 4095));
+    TEST_ASSERT_EQUAL_INT32(4095, ScaleToRange(10800, 8800, 10800, 0, 4095));
+    TEST_ASSERT_EQUAL_INT32(2047, ScaleToRange(9800, 8800, 10800, 0, 4095));
+
+    // Clamped at both ends
+    TEST_ASSERT_EQUAL_INT32(0, ScaleToRange(100, 8800, 10800, 0, 4095));
+    TEST_ASSERT_EQUAL_INT32(4095, ScaleToRange(20000, 8800, 10800, 0, 4095));
+
+    // A trimmed meter: the scale starts and ends inside the DAC range
+    TEST_ASSERT_EQUAL_INT32(200, ScaleToRange(0, 0, 80, 200, 3800));
+    TEST_ASSERT_EQUAL_INT32(2000, ScaleToRange(40, 0, 80, 200, 3800));
+    TEST_ASSERT_EQUAL_INT32(3800, ScaleToRange(80, 0, 80, 200, 3800));
+
+    // Centre zero meter with a signed value
+    TEST_ASSERT_EQUAL_INT32(2047, ScaleToRange(0, -60, 60, 0, 4095));
+    TEST_ASSERT_EQUAL_INT32(0, ScaleToRange(-100, -60, 60, 0, 4095));
+
+    // Backwards
+    TEST_ASSERT_EQUAL_INT32(4095, ScaleToRange(-60, -60, 60, 4095, 0));
+    TEST_ASSERT_EQUAL_INT32(0, ScaleToRange(60, -60, 60, 4095, 0));
+    TEST_ASSERT_EQUAL_INT32(3072, ScaleToRange(-30, -60, 60, 4095, 0));
+
+    // Empty range
+    TEST_ASSERT_EQUAL_INT32(7, ScaleToRange(5, 10, 10, 7, 4095));
+}
+
+void test_mcp4728_multi_write(void)
+{
+    uint8_t bytes[3];
+
+    Mcp4728MultiWrite(0, 0, bytes);
+    TEST_ASSERT_EQUAL_HEX8(0x40, bytes[0]);
+    TEST_ASSERT_EQUAL_HEX8(0x00, bytes[1]);
+    TEST_ASSERT_EQUAL_HEX8(0x00, bytes[2]);
+
+    Mcp4728MultiWrite(1, 0x0ABC, bytes);
+    TEST_ASSERT_EQUAL_HEX8(0x42, bytes[0]);
+    TEST_ASSERT_EQUAL_HEX8(0x0A, bytes[1]);
+    TEST_ASSERT_EQUAL_HEX8(0xBC, bytes[2]);
+
+    Mcp4728MultiWrite(2, 4095, bytes);
+    TEST_ASSERT_EQUAL_HEX8(0x44, bytes[0]);
+    TEST_ASSERT_EQUAL_HEX8(0x0F, bytes[1]);
+    TEST_ASSERT_EQUAL_HEX8(0xFF, bytes[2]);
+
+    // Too large a value must not reach the reference, power down or gain bits
+    Mcp4728MultiWrite(3, 0xFFFF, bytes);
+    TEST_ASSERT_EQUAL_HEX8(0x46, bytes[0]);
+    TEST_ASSERT_EQUAL_HEX8(0x0F, bytes[1]);
+    TEST_ASSERT_EQUAL_HEX8(0xFF, bytes[2]);
+}
+
 // --- ButtonBank --------------------------------------------------------------
 
 void test_button_fires_once_while_held(void)
@@ -678,6 +734,8 @@ int main(int, char **)
     RUN_TEST(test_catalog_rejects_damaged_data);
     RUN_TEST(test_catalog_drops_entries_outside_band_and_beyond_limit);
     RUN_TEST(test_rds_name_to_utf8);
+    RUN_TEST(test_scale_to_range);
+    RUN_TEST(test_mcp4728_multi_write);
 
     return UNITY_END();
 }

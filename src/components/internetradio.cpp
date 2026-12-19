@@ -311,7 +311,8 @@ uint8_t InternetRadio::Start()
     pmLogging.LogLn("InternetRadio start ...");
 
     _running = true;
-    SignalIndicator.SetRange(0, 120);
+    // WiFi level in dBm, from barely usable to very good
+    SignalIndicator.SetRange(-90, -40);
     MP3Player.Begin();
 
     _lastRotaryCount = RotaryEncoder.GetCounter();
@@ -336,6 +337,7 @@ void InternetRadio::Stop()
     _listRequestPending = false;
 
     MP3Player.End();
+    SignalIndicator.Rest();
 
     SavePresets();
 }
@@ -891,7 +893,11 @@ void InternetRadio::Loop()
 
     if(now - _signaltimer > 1000)
     {
-        SignalIndicator.SetValue((uint16_t)abs(WiFi.RSSI()));
+        // RSSI() is 0 without a connection
+        if(WiFi.isConnected())
+            SignalIndicator.SetValue(WiFi.RSSI());
+        else
+            SignalIndicator.Rest();
         _signaltimer = now;
     }
 

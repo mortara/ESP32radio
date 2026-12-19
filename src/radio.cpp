@@ -222,8 +222,7 @@ void Radio::Setup()
     ClockDisplay.DisplayText("Starte Kanalrelais ...",0);
     _channel = new ChannelSwitch(_i2cwire, I2CAddress::CHANNEL_RELAIS);
 
-    FrequencyIndicator.Setup(Pins::FREQUENCY_METER, 8800,10800, 8800);
-    SignalIndicator.Setup(Pins::SIGNAL_METER, 0,5, 0);
+    SetupMeters(&Wire, _i2cwire);
 
     ClockDisplay.DisplayText("Starte VS1053 ...",0);
     MP3Player.Setup();
@@ -370,8 +369,7 @@ void Radio::ExecuteCommand(Command cmd)
             SwitchInput(INPUT_INET);
             break;
         case Command::SensorInfo:
-            FrequencyIndicator.DisplayInfo();
-            SignalIndicator.DisplayInfo();
+            DisplayMeterInfo();
             PowerSensor.DisplayInfo();
             TemperatureSensor1.DisplayInfo();
             break;
@@ -384,6 +382,9 @@ void Radio::ExecuteCommand(Command cmd)
             break;
         case Command::ScanI2C:
             scanI2C();
+            break;
+        case Command::MeterTest:
+            MeterTestNext();
             break;
         case Command::SyncTime:
             pmLogging.LogLn("Time sync requested");
@@ -886,6 +887,9 @@ String Radio::buildWebState()
     sys["cores"] = ESP.getChipCores();
     sys["mhz"] = ESP.getCpuFreqMHz();
     sys["flash"] = ESP.getFlashChipSize();
+    // Why the device started: 1 power on, 3 software restart, 4 crash,
+    // 5/6/7 watchdog, 9 brownout (esp_reset_reason_t)
+    sys["reset"] = (int)esp_reset_reason();
 
     JsonObject net = doc["net"].to<JsonObject>();
     net["ssid"] = WiFi.SSID();

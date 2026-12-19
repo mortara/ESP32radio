@@ -55,6 +55,7 @@ enum class Command : char
     WifiInfo = 'w',
     LoopTimeInfo = 'L',
     ScanI2C = 'D',
+    MeterTest = 'm',    // analog meters: start, middle, end of the scale, off
 
     SyncTime = 'n',
     WifiConnect = 'v',
@@ -72,7 +73,7 @@ inline Command CommandFromChar(char ch)
     case 'u': case 'z': case 't': case 'o': case 'i': case 'I': case 'O':
     case '+': case '-': case 'B':
     case 's': case 'p': case 'P': case 'x': case 'X':
-    case 'j': case 'J': case 'w': case 'L': case 'D':
+    case 'j': case 'J': case 'w': case 'L': case 'D': case 'm':
     case 'n': case 'v': case 'V': case 'q':
         return static_cast<Command>(ch);
     default:

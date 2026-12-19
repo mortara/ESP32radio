@@ -4,29 +4,52 @@
 #ifndef DACINDICATOR_H
 #define DACINDICATOR_H
 
-// Analog panel meter driven by a PWM output (the ESP32-S3 has no DAC).
-// With pin -1 the meter is not connected and only the value is tracked.
+// Analog panel meter on one output of the MCP4728 (MeterDac, mcp4728.hpp).
+// Without the chip the meter only tracks its value.
 class DACIndicator
 {
     private:
-        uint16_t _max = 255;
-        uint16_t _min = 0;
-        uint16_t _current = 0;
-        uint8_t _duty = 0;
-        int _pin = -1;
-        bool _attached = false;
+        const char *_name = "";
+        int8_t _channel = -1;
 
-        void write();
+        // The values shown at the start and the end of the scale
+        int32_t _min = 0;
+        int32_t _max = 255;
+        int32_t _current = 0;
+
+        // DAC values (0..4095) that put the needle on the start and the end
+        // of the scale. Start may be the larger one.
+        uint16_t _dacStart = 0;
+        uint16_t _dacEnd = 4095;
+
+        uint16_t _dac = 0;          // what the output was last set to
+        bool _written = false;      // ... and whether the chip took it
 
     public:
-        void Setup(int pwmpin, uint16_t minvalue, uint16_t maxvalue, uint16_t startvalue);
-        void SetValue(uint16_t val);
-        void SetRange(uint16_t min, uint16_t max);
+        void Setup(const char *name, int channel, int32_t minvalue, int32_t maxvalue, int32_t startvalue, uint16_t dacStart, uint16_t dacEnd);
+        void SetValue(int32_t val);
+        void SetRange(int32_t min, int32_t max);
+
+        // Needle to the start of the scale
+        void Rest() { SetValue(_min); }
+
+        // Sends the value to the DAC if that changes the output
+        void Update();
         void DisplayInfo();
 };
 
 extern DACIndicator FrequencyIndicator;
 extern DACIndicator SignalIndicator;
+extern DACIndicator TuningIndicator;
 
+// Starts the MCP4728 on whichever of the two buses it is connected to and
+// sets up the three meters.
+void SetupMeters(TwoWire *bus1, TwoWire *bus2);
+
+// For trimming: every call moves all meters on, to the start, the middle and
+// the end of their scales, and then back to their values.
+void MeterTestNext();
+
+void DisplayMeterInfo();
 
 #endif
