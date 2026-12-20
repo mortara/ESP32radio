@@ -15,7 +15,7 @@ am AM-Eingang (AMI) des Tunermoduls.
 
 | Weg | LW/MW | KW | Aufwand |
 |---|---|---|---|
-| **A: Ferritstab im Gehäuse, Draht nach draußen, Relais** (gewählt) | gut | gut | Ferritstab, freies Kanalrelais, wenig Firmware |
+| **A: Ferritstab außen an der Rückwand, Draht nach draußen, Relais** (gewählt) | gut | gut | Ferritstab, freies Kanalrelais, wenig Firmware |
 | B: nur Draht an AMI | schwach, viel Störnebel | gut | minimal |
 | C: aktive Antenne draußen | sehr gut | sehr gut | hoch |
 
@@ -72,6 +72,7 @@ Draht ──┬──┬── K1 (Schließer) ── L1 4,7 µH ── C3 33 pF
 | L1 | 4,7 µH | Güte ≥ 20 bei 25 MHz, kleiner Gleichstromwiderstand |
 | C3 | 33 pF, C0G/NP0 | |
 | C8 | 0,47 µF, X7R | entfällt, wenn das Modul ihn schon vor AMI hat |
+| C8, Alternative | 100 nF, Keramik oder Folie, kein Elko | zwei parallel (200 nF) sind besser; verringert die wirksame Abstimmkapazität (höchstens etwa 590 pF) um weniger als 1 % |
 | U2 | ESD-Diode ≤ 1 pF, z. B. CM1213-01ST | AN383 nennt diesen Typ; ein anderer mit ≤ 1 pF geht auch |
 | U2, Alternative | 2 × 1N4148, antiparallel vom Draht nach Masse | bedrahtet, passt auf Lochraster; begrenzt auf etwa ±0,6 V; mehr Kapazität als ≤ 1 pF, kostet auf KW etwas Signal |
 | R1 | 1 MΩ | leitet Aufladung des Drahts ab |
@@ -80,9 +81,18 @@ Draht ──┬──┬── K1 (Schließer) ── L1 4,7 µH ── C3 33 pF
 
 ### Aufbau
 
-- Ferritstab waagerecht, so weit wie möglich weg von ESP32, Displays,
-  Schaltregler und Netztrafo, keine Metallfläche direkt darunter.
-- Zuleitung vom Ferritstab zum Tuner kurz und verdrillt. Die Kapazität am
+- Ferritstab außen an der Rückwand, nicht im Gehäuse. Das Gehäuse ist aus
+  Metall: Es schirmt das Magnetfeld der Sender bei LW und MW weitgehend ab,
+  und innen überwiegen die Störfelder von Netztrafo, Schaltregler, Verstärker
+  und ESP32.
+- Halter aus Kunststoff, Stab waagerecht, zwei bis drei Zentimeter Abstand
+  zum Blech. Schwenkbar ist ideal, der Stab hat eine Richtwirkung.
+- Zuleitung verdrillt durch eine Öffnung in der Rückwand zum Tuner, ein Draht
+  an C8, der andere an Masse bei Pin 3. Länge höchstens etwa 20–30 cm bei
+  300 µH (Rechnung von Claude mit rund 20 pF Reserve); eine längere Leitung
+  kostet das obere Ende von MW. Mit etwa 200 µH geht ungefähr die doppelte
+  Länge.
+- Die Kapazität am
   AMI-Eingang soll insgesamt unter etwa 29 pF bleiben (AN383, bei 300 µH),
   davon bringt der Chip selbst 8 pF mit.
 - L1, C3 und C8 auf einer kleinen Platine direkt am Tunermodul.
@@ -111,6 +121,8 @@ Draht ──┬──┬── K1 (Schließer) ── L1 4,7 µH ── C3 33 pF
 ## Entscheidungen von Claude, nicht aus AN383
 
 - R1 als Ableitwiderstand.
+- 100 nF statt der in AN383 vorgegebenen 0,47 µF für C8 (Rechnung von
+  Claude, am Gerät nicht geprüft).
 - Zwei antiparallele 1N4148 als Ersatz für die ESD-Diode. Sie liegen über der
   Vorgabe der AN383 von höchstens 1 pF.
 - Weder U2 noch R1 schützen vor Blitz: Hängt der Draht im Freien, bei
