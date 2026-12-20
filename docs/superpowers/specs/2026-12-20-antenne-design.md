@@ -73,6 +73,7 @@ Draht ──┬──┬── K1 (Schließer) ── L1 4,7 µH ── C3 33 pF
 | C3 | 33 pF, C0G/NP0 | |
 | C8 | 0,47 µF, X7R | entfällt, wenn das Modul ihn schon vor AMI hat |
 | U2 | ESD-Diode ≤ 1 pF, z. B. CM1213-01ST | AN383 nennt diesen Typ; ein anderer mit ≤ 1 pF geht auch |
+| U2, Alternative | 2 × 1N4148, antiparallel vom Draht nach Masse | bedrahtet, passt auf Lochraster; begrenzt auf etwa ±0,6 V; mehr Kapazität als ≤ 1 pF, kostet auf KW etwas Signal |
 | R1 | 1 MΩ | leitet Aufladung des Drahts ab |
 | K1 | freies Relais der Kanalrelais-Karte (P6) | Schließerkontakt (COM/NO) |
 | Draht | 3–10 m | möglichst ans Fenster oder nach draußen |
@@ -110,6 +111,10 @@ Draht ──┬──┬── K1 (Schließer) ── L1 4,7 µH ── C3 33 pF
 ## Entscheidungen von Claude, nicht aus AN383
 
 - R1 als Ableitwiderstand.
+- Zwei antiparallele 1N4148 als Ersatz für die ESD-Diode. Sie liegen über der
+  Vorgabe der AN383 von höchstens 1 pF.
+- Weder U2 noch R1 schützen vor Blitz: Hängt der Draht im Freien, bei
+  Gewitter abziehen.
 - Ein Schließer statt des in AN383 gezeigten Umschalters genügt, weil der
   Ferritstab immer angeschlossen bleibt.
 - Reihenfolge von K1, L1 und C3 im Antennenzweig: Das Bild 29 der AN383 ließ
