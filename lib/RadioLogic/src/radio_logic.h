@@ -72,6 +72,23 @@ inline uint16_t SnapToRaster(uint16_t freq, uint16_t spacing, uint16_t minimum, 
     return (uint16_t)snapped;
 }
 
+// Steps a frequency along a raster (multiples of spacing). From a frequency
+// between two channels the first step goes to the neighbouring channel in the
+// direction of the step. The result can lie outside the band.
+inline int32_t StepOnRaster(uint16_t freq, uint16_t spacing, int32_t steps)
+{
+    if (spacing <= 1 || steps == 0)
+        return (int32_t)freq + steps * (int32_t)spacing;
+
+    int32_t below = ((int32_t)freq / spacing) * spacing;
+    if (below == freq)
+        return below + steps * (int32_t)spacing;
+
+    // Up: the channel below counts as the start. Down: the one above.
+    int32_t start = steps > 0 ? below : below + spacing;
+    return start + steps * (int32_t)spacing;
+}
+
 // Decodes the clock time of an RDS group 4A (blocks B, C and D) to UTC unix
 // time. Returns false for other groups and for implausible values.
 inline bool RdsClockTimeToUtc(uint16_t blockB, uint16_t blockC, uint16_t blockD, int64_t &utc)

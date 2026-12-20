@@ -495,6 +495,35 @@ void test_snap_to_raster_stays_inside_band(void)
     TEST_ASSERT_EQUAL_UINT16(152, SnapToRaster(152, 9, 151, 152));    // band without a channel
 }
 
+// --- StepOnRaster ------------------------------------------------------------
+
+void test_step_on_raster_from_a_channel(void)
+{
+    TEST_ASSERT_EQUAL_INT32(10400, StepOnRaster(10390, 10, 1));
+    TEST_ASSERT_EQUAL_INT32(10380, StepOnRaster(10390, 10, -1));
+    TEST_ASSERT_EQUAL_INT32(10420, StepOnRaster(10390, 10, 3));
+    TEST_ASSERT_EQUAL_INT32(774, StepOnRaster(783, 9, -1));
+}
+
+void test_step_on_raster_from_between_channels(void)
+{
+    // The first step lands on the neighbouring channel
+    TEST_ASSERT_EQUAL_INT32(10400, StepOnRaster(10393, 10, 1));
+    TEST_ASSERT_EQUAL_INT32(10390, StepOnRaster(10393, 10, -1));
+    TEST_ASSERT_EQUAL_INT32(10410, StepOnRaster(10393, 10, 2));
+    TEST_ASSERT_EQUAL_INT32(10380, StepOnRaster(10393, 10, -2));
+    TEST_ASSERT_EQUAL_INT32(792, StepOnRaster(785, 9, 1));
+    TEST_ASSERT_EQUAL_INT32(783, StepOnRaster(785, 9, -1));
+}
+
+void test_step_on_raster_without_raster(void)
+{
+    TEST_ASSERT_EQUAL_INT32(10394, StepOnRaster(10393, 1, 1));
+    TEST_ASSERT_EQUAL_INT32(10391, StepOnRaster(10393, 1, -2));
+    TEST_ASSERT_EQUAL_INT32(-2, StepOnRaster(1, 1, -3));     // the caller wraps into the band
+    TEST_ASSERT_EQUAL_INT32(10393, StepOnRaster(10393, 10, 0));
+}
+
 // --- RdsClockTimeToUtc -------------------------------------------------------
 
 void test_rds_clock_time(void)
@@ -813,6 +842,9 @@ int main(int, char **)
     RUN_TEST(test_wrap_frequency_negative_step_below_zero);
     RUN_TEST(test_wrap_frequency_degenerate_band);
 
+    RUN_TEST(test_step_on_raster_from_a_channel);
+    RUN_TEST(test_step_on_raster_from_between_channels);
+    RUN_TEST(test_step_on_raster_without_raster);
     RUN_TEST(test_snap_to_raster);
     RUN_TEST(test_snap_to_raster_stays_inside_band);
     RUN_TEST(test_rds_clock_time);

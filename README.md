@@ -225,5 +225,8 @@ D   | Scan both I2C buses
 q   | Restart
 
 The rotary encoder tunes the frequency in tuner mode and sets the volume in
-internet radio mode. With the "save preset" switch on, a newly tuned frequency or
+internet radio mode. In tuner mode its button changes between coarse steps
+(the channel raster: 100 kHz on FM, 9 kHz on LW and MW, 5 kHz on SW) and fine
+steps (10 kHz on FM, 1 kHz on AM). FM starts coarse, the AM bands start fine.
+With the "save preset" switch on, a newly tuned frequency or
 station is stored to the selected preset.

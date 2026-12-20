@@ -7,6 +7,7 @@ void RotaryEncoderClass::Setup(uint8_t cw, uint8_t ccw, uint8_t sw)
     encoder.attachSingleEdge(cw, ccw);
     encoder.setCount(0);
     pinMode(_sw, INPUT);
+    SW_OLD = digitalRead(_sw);
     _lastread = millis();
     pmLogging.LogLn("Rotary encoder started");
     running = true;
@@ -25,23 +26,26 @@ void RotaryEncoderClass::Loop()
     if(!running)
         return;
 
-    //counter = encoder.getCount();
-
     unsigned long now = millis();
 
-    if(now - _lastread > 200UL)
+    if(now - _lastread >= SwitchPollMs)
     {
-      
       _lastread = now;
 
+      // A press stays noted until somebody takes it
       int SW = digitalRead(_sw);
       if(SW == 0 && SW_OLD != 0)
-        SwitchPressed = true;
-      else
-        SwitchPressed = false;
+        _switchPressed = true;
 
       SW_OLD = SW;
     }
+}
+
+bool RotaryEncoderClass::TakeSwitchPress()
+{
+    bool pressed = _switchPressed;
+    _switchPressed = false;
+    return pressed;
 }
 
 RotaryEncoderClass RotaryEncoder;

@@ -11,15 +11,20 @@ class RotaryEncoderClass
         ESP32Encoder encoder;
         uint8_t _sw = 0;
 
-        int SW_OLD = 0;
-        
+        // The button is read this often, which also debounces it
+        static const unsigned long SwitchPollMs = 25UL;
+
+        int SW_OLD = 1;                 // released (the button pulls to ground)
+        bool _switchPressed = false;    // pressed since the last TakeSwitchPress()
+
         unsigned long _lastread = 0;
         bool running = false;
 
     public:
         void Setup(uint8_t cw, uint8_t ccw, uint8_t sw);
         void Loop();
-        bool SwitchPressed = false;
+        // True once for every press of the button
+        bool TakeSwitchPress();
         int64_t GetCounter();
 };
 

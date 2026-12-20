@@ -140,6 +140,8 @@ uint8_t FMTuner4735::Start()
     applyBand(_requestedBand);
 
     _lastRotaryCount = RotaryEncoder.GetCounter();
+    // A press from before the tuner was started does not count
+    RotaryEncoder.TakeSwitchPress();
 
     DisplayInfo();
 
@@ -219,6 +221,11 @@ void FMTuner4735::applyBand(uint8_t bandIdx)
 
         _smallstep = tabFmStep[0];
         _step = tabFmStep[1];
+
+        // The dial starts on the 100 kHz raster of the stations
+        _dialCoarseStep = tabFmStep[0];
+        _dialFineStep = FmFineStep;
+        _dialFine = false;
     }
     else
     {
@@ -244,6 +251,11 @@ void FMTuner4735::applyBand(uint8_t bandIdx)
         // The dial tunes in 1 kHz steps, the keys in steps of the channel raster
         _smallstep = tabAmStep[0];
         _step = tabAmStep[b.currentStepIdx];
+
+        // The dial starts fine, as before. Its button changes to the raster.
+        _dialCoarseStep = _step;
+        _dialFineStep = tabAmStep[0];
+        _dialFine = true;
     }
 
     _radio->setVolume(_volume);
@@ -1289,6 +1301,13 @@ void FMTuner4735::Loop()
     seekLoop(now);
     scanLoop(now);
 
+    // The button of the dial changes between coarse and fine tuning
+    if(RotaryEncoder.TakeSwitchPress())
+    {
+        _dialFine = !_dialFine;
+        pmLogging.LogLn(String("Dial tunes ") + (_dialFine ? "fine, step " : "coarse, step ") + String(_dialFine ? _dialFineStep : _dialCoarseStep));
+    }
+
     // The dial tunes
     if(now - _lastRotaryRead > 100UL)
     {
@@ -1303,7 +1322,11 @@ void FMTuner4735::Loop()
                 steps = clicks > 0 ? 1 : -1;
 
             _lastRotaryCount = rotary;
-            step((int32_t)_smallstep * steps);
+
+            // Coarse steps go from channel to channel, also after fine
+            // tuning has left the raster
+            stopSeek();
+            setFrequency(RadioLogic::StepOnRaster(currentFrequency, _dialFine ? _dialFineStep : _dialCoarseStep, steps));
             return;
         }
     }

@@ -143,6 +143,15 @@ class FMTuner4735 : public Player
         uint8_t _requestedBand = DefaultBand;
         uint8_t _smallstep = 10;
         uint8_t _step = 50;
+
+        // The button of the dial changes between its two steps. The coarse
+        // one is the channel raster, the fine one the smallest step of the
+        // chip: 10 kHz on FM, 1 kHz on AM.
+        static const uint8_t FmFineStep = 1;
+        uint8_t _dialCoarseStep = 10;
+        uint8_t _dialFineStep = 1;
+        bool _dialFine = false;
+
         unsigned long _lastSignalUpdate = 0;
         unsigned long _lastMQTTUpdate = 0;
 
