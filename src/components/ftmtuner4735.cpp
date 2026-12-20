@@ -348,6 +348,19 @@ void FMTuner4735::WebState(JsonObject out)
     out["blend"] = _blend;
     out["multipath"] = _multipath;
     out["offset"] = _freqOffset;
+
+    // AM: the tuning capacitor, and on LW and MW, where the chip tunes the
+    // ferrite rod, the inductance of the rod that follows from it
+    if(b.bandType != FM_BAND_TYPE)
+    {
+        uint32_t cap = RadioLogic::AntennaCapacitance(_antCap);
+        bool tuned = b.bandType == MW_BAND_TYPE || b.bandType == LW_BAND_TYPE;
+
+        out["antcap"] = _antCap;
+        out["antcapPf"] = (cap + 50) / 100 / 10.0f;
+        out["antL"] = tuned ? RadioLogic::ResonantInductance(currentFrequency, cap) : 0;
+    }
+
     out["chip"] = _chipInfo;
     out["seek"] = _seekmode == Seek::Off ? 0 : (_seekmode == Seek::Up ? 1 : -1);
     out["scan"] = _scan != Scan::Off;
@@ -799,12 +812,17 @@ void FMTuner4735::readSignal()
         _blend = _radio->getCurrentStereoBlend();
         _multipath = _radio->getCurrentMultipath();
         _freqOffset = (int8_t)_radio->getCurrentSignedFrequencyOffset();
+        _antCap = 0;
     }
     else
     {
         _stereo = false;
         _blend = _multipath = 0;
         _freqOffset = 0;
+
+        // The tune status holds the tuning capacitor the chip has chosen
+        _radio->getStatus(0, 0);
+        _antCap = _radio->getAntennaTuningCapacitor();
     }
 }
 

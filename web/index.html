@@ -797,7 +797,7 @@ function render(s){
 
   /* type plate */
   var groups=[];
-  if(tuner)groups.push(["Tuner",[["Band",p.band],["Frequenz",s.freq+(p.fm?" MHz":" kHz")],["Signal",(p.rssi||0)+" dBµV"],["Rauschabstand",(p.snr||0)+" dB"]].concat(p.fm?[["Ton",p.stereo?"Stereo ("+(p.blend||0)+" %)":"Mono"],["Mehrwegeempfang",(p.multipath||0)+" %"],["Frequenzablage",(p.offset||0)+" kHz"],["RDS-Sender",p.station],["Programmart",p.pty],["RDS-Kennung",p.pi],["RDS-Zeit",p.rdsTime],["RDS-Text",p.rds]]:[],[["Suchlauf",p.seek?(p.seek>0?"aufwärts":"abwärts"):"aus"],["Chip",p.chip]])]);
+  if(tuner)groups.push(["Tuner",[["Band",p.band],["Frequenz",s.freq+(p.fm?" MHz":" kHz")],["Signal",(p.rssi||0)+" dBµV"],["Rauschabstand",(p.snr||0)+" dB"]].concat(p.fm?[["Ton",p.stereo?"Stereo ("+(p.blend||0)+" %)":"Mono"],["Mehrwegeempfang",(p.multipath||0)+" %"],["Frequenzablage",(p.offset||0)+" kHz"],["RDS-Sender",p.station],["Programmart",p.pty],["RDS-Kennung",p.pi],["RDS-Zeit",p.rdsTime],["RDS-Text",p.rds]]:[["Abstimmkondensator",(p.antcapPf||0).toFixed(1).replace(".",",")+" pF"+(p.antcap<=1?" (unterer Anschlag)":p.antcap>=6143?" (oberer Anschlag)":"")],["Antennenspule",p.antL?"ca. "+p.antL+" µH":"–"]],[["Suchlauf",p.seek?(p.seek>0?"aufwärts":"abwärts"):"aus"],["Chip",p.chip]])]);
   if(inet)groups.push(["Internetradio",[["Sender",p.station],["Titel",p.title],["Zustand",{playing:"spielt",connecting:"verbindet",failed:"kein Stream",idle:"aus"}[p.state]||p.state],["Empfangen",fmtBytes(p.bytes)],["Adresse",p.url]]]);
   groups.push(["Gerät",[["Uhrzeit",s.time],["Laufzeit",s.uptime],["Lautsprecher",s.spk?"ein":"aus"],["Lüfter",s.fan?"läuft":"aus"],["Stromsparstufe",s.psave],["Schleifenzeit",num(s.loop,2,"ms")]]]);
   groups.push(["Netzteil und Klima",[["Leistung",pwr.ok?num(pwr.power,2,"W"):"kein Sensor"],["Strom",pwr.ok?num(pwr.current,0,"mA"):"–"],["Spannung",pwr.ok?num(pwr.load,2,"V"):"–"],["Temperatur",env.ok?num(env.temp,1,"°C"):"kein Sensor"],["Luftdruck",env.ok?num(env.press/100,0,"hPa"):"–"],["Höhe",env.ok?num(env.alt,0,"m"):"–"]]]);
@@ -829,7 +829,7 @@ function mock(){
       bytes:M.t*16000,volume:M.vol,volumeMax:100,presets:names,search:{on:M.seek,loading:false,country:"DE",category:"rock",page:0,index:2,
       countries:["ALL","DE","US","FR","GB"],categories:["ALL","pop","rock","news","classical"],stations:M.seek?["Rock Antenne","Radio Bob","Star FM","Radio 21","Rockland"]:[]}}
     :{type:"tuner",ok:true,band:b[0],fm:fm,frequency:M.f,min:b[1],max:b[2],rssi:34+Math.round(6*Math.sin(M.t/3)),snr:21,rds:"Sie hören hr3 - Mehr Musik",station:"hr3",
-      pty:fm?"Pop":"",pi:fm?"D363":"",rdsTime:fm?"21:14 +01:00":"",stereo:fm,blend:fm?100:0,multipath:fm?4:0,offset:0,chip:"Si4735 Firmware 6.0 Rev. D",
+      pty:fm?"Pop":"",pi:fm?"D363":"",rdsTime:fm?"21:14 +01:00":"",stereo:fm,blend:fm?100:0,multipath:fm?4:0,offset:0,antcap:fm?0:880,antcapPf:fm?0:90.6,antL:fm?0:310,chip:"Si4735 Firmware 6.0 Rev. D",
       seek:0,volume:45,volumeMax:63,presets:fm?[8930,10390,9440,8710+90,10110,9870,9120,10650]:[0,0,0,0,0,0,0,0]};
   return {device:"ESP32Radio",model:"RS555",input:M.input,preset:M.preset,hasPresets:!aux,
     freq:aux?"AUX":inet?names[M.preset-1]:(fm?(M.f/100).toFixed(2):String(M.f)),

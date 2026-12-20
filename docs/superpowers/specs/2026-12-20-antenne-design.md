@@ -45,6 +45,15 @@ Draht ──┬──┬── K1 (Schließer) ── L1 4,7 µH ── C3 33 pF
 - **Ferritstab** bleibt immer an AMI. Auf LW/MW ist er die Antenne, der Chip
   stimmt ihn mit seinem internen Kondensator ab. Auf KW ist er nur noch eine
   Spule nach Masse.
+- **LW ist schwächer als MW** (Rechnung von Claude, nicht aus AN383): Der
+  Abstimmkondensator reicht bis etwa 590 pF (6143 × 95 fF + 7 pF). Damit
+  kommt ein Stab mit 300 µH nur bis etwa 380 kHz herunter, mit 450 µH bis
+  etwa 310 kHz. Auf LW (153–279 kHz) arbeitet er unabgestimmt. Mehr Windungen
+  helfen LW, kosten aber das obere Ende von MW.
+- **Messhilfe:** Die Webseite zeigt auf den AM-Bändern den gewählten
+  Abstimmkondensator und auf LW/MW die daraus berechnete Induktivität des
+  Stabs. Am unteren Ende von MW ablesen, dort ist der Fehler durch
+  Streukapazität am kleinsten.
 - **K1 offen** (LW, MW, auch UKW und Internetradio): Der Draht ist abgetrennt.
 - **K1 geschlossen** (KW 1–3): Der Draht liegt über L1 und C3 an AMI.
 - **L1** bildet mit den Kapazitäten am Eingang einen Tiefpass mit Überhöhung im

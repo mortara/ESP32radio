@@ -123,6 +123,7 @@ class FMTuner4735 : public Player
         uint8_t _blend = 0;         // stereo blend in % (100 = full stereo)
         uint8_t _multipath = 0;     // multipath reception in %
         int8_t _freqOffset = 0;     // offset of the station in kHz
+        uint16_t _antCap = 0;       // AM: antenna tuning capacitor as reported by the chip
 
         uint16_t _volume = 63;
 

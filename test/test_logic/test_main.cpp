@@ -295,6 +295,29 @@ void test_relay_outputs_unknown_channel_switches_nothing(void)
     TEST_ASSERT_EQUAL_HEX8(0x00, RelayOutputs(255, false));
 }
 
+// --- AM antenna --------------------------------------------------------------
+
+void test_antenna_capacitance(void)
+{
+    TEST_ASSERT_EQUAL_UINT32(7000, AntennaCapacitance(0));
+    TEST_ASSERT_EQUAL_UINT32(7095, AntennaCapacitance(1));
+    TEST_ASSERT_EQUAL_UINT32(590585, AntennaCapacitance(6143));
+}
+
+void test_resonant_inductance(void)
+{
+    // 1000 kHz with 84 pF: 301.6 uH
+    TEST_ASSERT_UINT32_WITHIN(1, 302, ResonantInductance(1000, 84000));
+    // 531 kHz with 300 pF: 299.5 uH
+    TEST_ASSERT_UINT32_WITHIN(1, 300, ResonantInductance(531, 300000));
+}
+
+void test_resonant_inductance_without_values(void)
+{
+    TEST_ASSERT_EQUAL_UINT32(0, ResonantInductance(0, 84000));
+    TEST_ASSERT_EQUAL_UINT32(0, ResonantInductance(1000, 0));
+}
+
 // --- ICY metadata ------------------------------------------------------------
 
 void test_parse_stream_title(void)
@@ -889,6 +912,10 @@ int main(int, char **)
     RUN_TEST(test_relay_outputs_channels);
     RUN_TEST(test_relay_outputs_antenna_is_independent_of_channel);
     RUN_TEST(test_relay_outputs_unknown_channel_switches_nothing);
+
+    RUN_TEST(test_antenna_capacitance);
+    RUN_TEST(test_resonant_inductance);
+    RUN_TEST(test_resonant_inductance_without_values);
 
     RUN_TEST(test_parse_stream_title);
     RUN_TEST(test_parse_stream_title_with_apostrophe);

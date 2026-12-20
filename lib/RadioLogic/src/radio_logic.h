@@ -314,6 +314,29 @@ inline uint8_t RelayOutputs(uint8_t channel, bool antenna)
     return outputs;
 }
 
+// Capacitance in fF of the antenna tuning capacitor of the Si473x on AM, from
+// the value the chip reports (READANTCAP): 95 fF per step plus 7 pF.
+inline uint32_t AntennaCapacitance(uint16_t antcap)
+{
+    return 95u * antcap + 7000u;
+}
+
+// Inductance in uH that resonates with a capacitance (in fF) at a frequency
+// (in kHz): L = 1 / ((2 pi f)^2 C). With the tuning capacitor the chip has
+// chosen for a station this is the inductance of the antenna coil. Stray
+// capacitance the chip does not know about makes the result too large, least
+// so at the low end of the band. 0 if a value is missing.
+inline uint32_t ResonantInductance(uint32_t freqKHz, uint32_t capFemtoFarad)
+{
+    if (freqKHz == 0 || capFemtoFarad == 0)
+        return 0;
+
+    const double fourPiSquared = 39.47841760435743;
+    double microHenry = 1e15 / (fourPiSquared * (double)freqKHz * (double)freqKHz * (double)capFemtoFarad);
+
+    return (uint32_t)(microHenry + 0.5);
+}
+
 // Extracts the value of StreamTitle='...'; from an ICY metadata block.
 // Returns false if the block has no title.
 inline bool ParseStreamTitle(const char *meta, char *out, size_t outSize)
