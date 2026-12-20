@@ -47,7 +47,6 @@
 #define OUTPUT_SI47XX 2
 #define OUTPUT_VS1053 1
 #define OUTPUT_AUX 3
-#define OUTPUT_AUX2 4
 
 // The radio as a whole. Unless noted otherwise everything here runs in the
 // main loop task; see taskqueue.hpp for how the tasks work together.

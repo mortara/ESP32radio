@@ -31,18 +31,9 @@ void ChannelSwitch::TurnAllOff()
     if(!_running)
         return;
 
-    PCF8574::DigitalInput digitalInput;
-
-    digitalInput.p0 = offval;
-    digitalInput.p1 = offval;
-    digitalInput.p2 = offval;
-    digitalInput.p3 = offval;
-    digitalInput.p4 = offval;
-    digitalInput.p5 = offval;
-    digitalInput.p6 = offval;
-    digitalInput.p7 = offval;
-
-    _relais->digitalWriteAll(digitalInput);
+    _channel = 0;
+    _antenna = false;
+    write();
 }
 
 void ChannelSwitch::SetChannel(uint8_t channel)
@@ -55,36 +46,36 @@ void ChannelSwitch::SetChannel(uint8_t channel)
         return;
     }
 
+    _channel = channel;
+    write();
+}
+
+void ChannelSwitch::SetAntenna(bool on)
+{
+    if(!_running || on == _antenna)
+        return;
+
+    pmLogging.LogLn(on ? "Wire antenna on" : "Wire antenna off");
+
+    _antenna = on;
+    write();
+}
+
+// Writes the sound channel and the antenna relay in one go
+void ChannelSwitch::write()
+{
+    uint8_t outputs = RadioLogic::RelayOutputs(_channel, _antenna);
+
     PCF8574::DigitalInput digitalInput;
 
-    digitalInput.p0 = offval;
-    digitalInput.p1 = offval;
-    digitalInput.p2 = offval;
-    digitalInput.p3 = offval;
-    digitalInput.p4 = offval;
-    digitalInput.p5 = offval;
-    digitalInput.p6 = offval;
-    digitalInput.p7 = offval;
-
-    switch(channel)
-    {
-        case 1:
-            digitalInput.p0 = onval;
-            digitalInput.p1 = onval;
-            break;
-        case 2:
-            digitalInput.p2 = onval;
-            digitalInput.p3 = onval;
-            break;
-        case 3:
-            digitalInput.p4 = onval;
-            digitalInput.p5 = onval;
-            break;
-        case 4:
-            digitalInput.p6 = onval;
-            digitalInput.p7 = onval;
-            break;
-    }
+    digitalInput.p0 = (outputs & 0x01) ? onval : offval;
+    digitalInput.p1 = (outputs & 0x02) ? onval : offval;
+    digitalInput.p2 = (outputs & 0x04) ? onval : offval;
+    digitalInput.p3 = (outputs & 0x08) ? onval : offval;
+    digitalInput.p4 = (outputs & 0x10) ? onval : offval;
+    digitalInput.p5 = (outputs & 0x20) ? onval : offval;
+    digitalInput.p6 = (outputs & 0x40) ? onval : offval;
+    digitalInput.p7 = (outputs & 0x80) ? onval : offval;
 
     _relais->digitalWriteAll(digitalInput);
 }

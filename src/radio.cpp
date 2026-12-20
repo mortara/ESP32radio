@@ -987,6 +987,10 @@ void Radio::SwitchInput(uint8_t newinput)
 
     pmLogging.LogLn("Switch Input to  " + String(newinput));
 
+    // The wire antenna is for shortwave only, the ferrite rod serves LW and MW.
+    // Switched before the band, so the chip tunes with the right antenna.
+    _channel->SetAntenna(newinput >= INPUT_SW1 && newinput <= INPUT_SW3);
+
     // The input buttons LW .. FM select the band of the tuner
     if(newPlayer == _fmtuner)
         _fmtuner->SelectBand(newinput - 1);

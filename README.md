@@ -14,7 +14,8 @@ The main components are :
 - A VS1053 to play internet radio streams
 - A HD44780 LCD for clock and status information on the right side
 - A MAX7219 8 x 32 LED matrix display for current station and frequency on the left
-- A 8 channel magnet relais for input switching
+- A 8 channel magnet relais for input switching: two relais per sound channel (P0 to P5),
+  relais P6 connects the wire antenna to the AM input of the tuner on shortwave, P7 is free
 - A 4 channel magnet relais for speaker switching
 - 2 x PCF8574 io expander
 - A DS3231 real time clock module
