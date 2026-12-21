@@ -226,13 +226,16 @@ class FMTuner4735 : public Player
             // The step is the channel raster of the band: 9 kHz on LW and MW,
             // 5 kHz on SW. The AGC stays on (disableAgc 0), without it strong
             // stations overdrive the receiver.
-            {"LW", LW_BAND_TYPE, 150, 279, 153, 2, 4, 0, 0, 0, 32, 0},
-            {"MW", MW_BAND_TYPE, 300, 3500, 783, 2, 4, 0, 0, 0, 32, 0},
+            // The limits follow the data sheet of the Si4735-B20: LW 153-279 kHz,
+            // MW 520-1710 kHz, SW 2.3-21.85 MHz. LW and MW start on the 9 kHz
+            // raster (153 = 17 x 9, 522 = 58 x 9, 1710 = 190 x 9).
+            {"LW", LW_BAND_TYPE, 153, 279, 153, 2, 4, 0, 0, 0, 32, 0},
+            {"MW", MW_BAND_TYPE, 522, 1710, 783, 2, 4, 0, 0, 0, 32, 0},
             {"SW1", SW_BAND_TYPE, 4000, 5500, 4885, 1, 4, 0, 0, 0, 32, 0},
             {"SW2", SW_BAND_TYPE, 5500, 6500, 6000, 1, 4, 0, 0, 0, 32, 0},
             {"SW3", SW_BAND_TYPE, 7200, 8000, 7200, 1, 4, 0, 0, 0, 40, 0},
             {"UKW", FM_BAND_TYPE, 8790, 10800, 10390, 0, 0, 1, 0, 0, 0, 0},
-            {"ALL", SW_BAND_TYPE, 150, 30000, 15000, 1, 4, 0, 0, 0, 48, 0} // All band. LW, MW and SW (from 150kHz to 30MHz)
+            {"ALL", SW_BAND_TYPE, 153, 21850, 15000, 1, 4, 0, 0, 0, 48, 0} // All band. LW, MW and SW (from 153 kHz to 21.85 MHz)
         };
 
         bool bandValid() const { return _currentBand >= 0 && _currentBand < BandCount; }

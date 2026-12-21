@@ -49,7 +49,8 @@ Draht ──┬──┬── K1 (Schließer) ── L1 4,7 µH ── C3 33 pF
   Abstimmkondensator reicht bis etwa 590 pF (6143 × 95 fF + 7 pF). Damit
   kommt ein Stab mit 300 µH nur bis etwa 380 kHz herunter, mit 450 µH bis
   etwa 310 kHz. Auf LW (153–279 kHz) arbeitet er unabgestimmt. Mehr Windungen
-  helfen LW, kosten aber das obere Ende von MW.
+  helfen LW, kosten aber das obere Ende von MW. Das Datenblatt des B20 nennt
+  für LW eine eigene Antenne mit typisch 2800 µH (siehe unten).
 - **Messhilfe:** Die Webseite zeigt auf den AM-Bändern den gewählten
   Abstimmkondensator und auf LW/MW die daraus berechnete Induktivität des
   Stabs. Am unteren Ende von MW ablesen, dort ist der Fehler durch
@@ -117,6 +118,29 @@ Draht ──┬──┬── K1 (Schließer) ── L1 4,7 µH ── C3 33 pF
 - Abgleich: AN383 legt L1 für eine kurze Stabantenne aus. Ein langer Draht hat
   mehr Kapazität. Mit 4,7 µH beginnen; sind die oberen KW-Bänder (über etwa
   15 MHz) schwach, L1 verkleinern (3,3 µH, 2,2 µH).
+
+## Abgleich mit dem Datenblatt des Chips
+
+Der verbaute Chip meldet sich als Si4735 mit Firmware 2.0, Revision B, also
+Si4735-B20. Das Datenblatt dazu liegt in `docs/SI4734-B20-GM.pdf` (Si473x-B20,
+Rev. 0.5, gilt für Si4734 und Si4735).
+
+- **Pinbelegung:** 1 und 20 frei, 2 FMI, 3 RFGND, 4 AMI, 5 Reset. Stimmt mit
+  dem Entwurf überein.
+- **MW-Antenne:** 180–450 µH, Koppelkondensator 0,47 µF. Stimmt überein.
+- **LW-Antenne:** typisch 2800 µH. Brauchbarer LW-Empfang verlangt also eine
+  zweite, viel größere Wicklung und eine Umschaltung. Das ist nicht Teil
+  dieses Entwurfs.
+- **Empfangsbereiche:** LW 153–279 kHz, MW 520–1710 kHz, KW 2,3–21,85 MHz.
+  KW 1–3 der Firmware (4–8 MHz) liegen darin. Die Firmware hält sich daran:
+  LW 153–279 kHz, MW 522–1710 kHz (522 liegt auf dem 9-kHz-Raster), „ALL“
+  153 kHz bis 21,85 MHz. Vorher reichte MW von 300 bis 3500 kHz und „ALL“ bis
+  30 MHz.
+- **HF-Masse:** RFGND (Pin 3) soll örtlich von der übrigen Masse getrennt
+  geführt werden. Der Fußpunkt von Ferritstab oder Ersatzdrossel gehört
+  deshalb direkt an Pin 3.
+- **SSB:** Der Patch der Tuner-Bibliothek ist für den D60 gemacht. Mit dem
+  B20 ist SSB nach Kenntnis von Claude nicht möglich (nicht ausprobiert).
 
 ## Entscheidungen von Claude, nicht aus AN383
 

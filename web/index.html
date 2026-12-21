@@ -822,7 +822,7 @@ function send(what){
 var M={input:6,preset:2,f:10390,vol:60,spk:true,fan:false,seek:false,psave:0,t:0};
 function mock(){
   M.t++;var inet=M.input===8,aux=M.input===7,fm=M.input===6;
-  var bands={1:["LW",150,279],2:["MW",300,3500],3:["SW1",4000,5500],4:["SW2",5500,6500],5:["SW3",7200,8000],6:["UKW",8790,10800]};
+  var bands={1:["LW",153,279],2:["MW",522,1710],3:["SW1",4000,5500],4:["SW2",5500,6500],5:["SW3",7200,8000],6:["UKW",8790,10800]};
   var b=bands[M.input]||bands[6];if(!inet&&!aux&&(M.f<b[1]||M.f>b[2]))M.f=Math.round((b[1]+b[2])/2);
   var names=["HR-Info","Deutschlandfunk","Bayern 3","Hessen 3","Radio 1A Rock","Bayern Klassik","RBB 88,8","NRW Rockradio"];
   var player=aux?{type:"aux"}:inet?{type:"inet",state:"playing",station:names[M.preset-1],url:"http://example.invalid/stream.mp3",title:"Dire Straits - Sultans of Swing",
