@@ -139,9 +139,13 @@ variable `RADIO_PASSWORD`, so it never ends up in git:
 
 `http://<radio>/` shows the radio as a receiver front panel: display, tuning
 scale, meters and everything that is also sent to Home Assistant, plus keys for
-all functions. The page is `web/index.html`; it is linked into the firmware
-(`board_build.embed_txtfiles`) and loads nothing from the internet. Opened
-straight from disk it runs with demo data, which is handy while changing it.
+all functions. `http://<radio>/stations` edits the station keys. The pages are
+`web/index.html` and `web/stations.html` with their scripts and styles in the
+folders of the same name; `web/common/` belongs to both. `tools/build_web.py` runs
+before every build and makes one file of each page, which is linked into the
+firmware (`board_build.embed_txtfiles`). Only the station search uses the internet.
+Opened straight from disk the pages run with demo data, which is handy while
+changing them.
 It talks to the firmware through `GET /api/state` and `POST /api/cmd`, see
 `include/webui.hpp`. The library's settings pages stay at `/config/`.
 

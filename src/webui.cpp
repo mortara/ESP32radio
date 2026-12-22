@@ -9,11 +9,11 @@
 #include <functional>
 #include <radio_logic.h>
 
-// web/index.html, see board_build.embed_txtfiles in platformio.ini
-extern const char webui_page_start[] asm("_binary_web_index_html_start");
-extern const char webui_page_end[] asm("_binary_web_index_html_end");
-extern const char webui_stations_start[] asm("_binary_web_stations_html_start");
-extern const char webui_stations_end[] asm("_binary_web_stations_html_end");
+// The pages from web/, see board_build.embed_txtfiles in platformio.ini
+extern const char webui_page_start[] asm("_binary__pio_web_index_html_start");
+extern const char webui_page_end[] asm("_binary__pio_web_index_html_end");
+extern const char webui_stations_start[] asm("_binary__pio_web_stations_html_start");
+extern const char webui_stations_end[] asm("_binary__pio_web_stations_html_end");
 
 namespace
 {

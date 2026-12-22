@@ -1,6 +1,7 @@
-// The radio's own web page ("/") and the small API behind it.
+// The radio's own web pages and the small API behind them. The pages are in
+// web/; tools/build_web.py makes one file of each for the firmware.
 //
-//   GET  /            the page (web/index.html, embedded into the firmware)
+//   GET  /            the page (web/index.html)
 //   GET  /api/state   everything the page shows, as JSON
 //   POST /api/cmd     c=<command character>  or  a=<action>&v=<value>
 //
