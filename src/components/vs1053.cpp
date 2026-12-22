@@ -1,25 +1,6 @@
 #include "vs1053.hpp"
+#include "lock.hpp"
 #include <radio_logic.h>
-
-namespace
-{
-    // Takes the chip lock for the lifetime of the object
-    class ChipLock
-    {
-        SemaphoreHandle_t _lock;
-    public:
-        explicit ChipLock(SemaphoreHandle_t lock) : _lock(lock)
-        {
-            if(_lock != nullptr)
-                xSemaphoreTake(_lock, portMAX_DELAY);
-        }
-        ~ChipLock()
-        {
-            if(_lock != nullptr)
-                xSemaphoreGive(_lock);
-        }
-    };
-}
 
 void VS1053Player::Setup()
 {
@@ -36,11 +17,9 @@ void VS1053Player::Setup()
 
     _player = new Adafruit_VS1053_FilePlayer(Pins::VS1053_RESET, Pins::VS1053_MP3_CS, Pins::VS1053_XDCS,
                                              Pins::VS1053_DREQ, Pins::VS1053_SD_CS);
-    if (! _player->begin()) { // initialise the music player
+    _active = _player->begin();
+    if(!_active)
         pmLogging.LogLn("Couldn't find VS1053, do you have the right pins defined?");
-    }
-    else
-        _active = true;
 
     // Nothing plays yet
     powerDown();
@@ -73,7 +52,7 @@ void VS1053Player::Begin()
     pmLogging.LogLn("starting vs1053");
 
     {
-        ChipLock lock(_lock);
+        Lock lock(_lock);
         powerUp();
     }
 
@@ -89,7 +68,7 @@ void VS1053Player::End()
     if(_player == nullptr)
         return;
 
-    ChipLock lock(_lock);
+    Lock lock(_lock);
     powerDown();
 }
 
@@ -98,7 +77,7 @@ void VS1053Player::DisplayInfo()
     if(_player == nullptr)
         return;
 
-    ChipLock lock(_lock);
+    Lock lock(_lock);
     pmLogging.LogLn("VS1053:");
     pmLogging.LogLn("Active = " + String(_active));
     pmLogging.LogLn("Mode = " + String(_player->sciRead(VS1053_REG_MODE)));
@@ -115,7 +94,7 @@ void VS1053Player::SetVolume(uint8_t vol)
     if(_player == nullptr || !_playing)
         return;
 
-    ChipLock lock(_lock);
+    Lock lock(_lock);
     _player->setVolume(vol, vol);
 }
 
@@ -135,21 +114,13 @@ bool VS1053Player::PlayData(uint8_t *data, uint8_t size)
     if(_player == nullptr || size == 0)
         return false;
 
-    ChipLock lock(_lock);
+    Lock lock(_lock);
 
     if(!_player->readyForData())
         return false;
 
     _player->playData(data, size);
     return true;
-}
-
-bool VS1053Player::ReadyForData()
-{
-    if(_player == nullptr)
-        return false;
-
-    return _player->readyForData();
 }
 
 void VS1053Player::Beep()
@@ -159,7 +130,7 @@ void VS1053Player::Beep()
 
     pmLogging.LogLn("Beep!");
 
-    ChipLock lock(_lock);
+    Lock lock(_lock);
 
     // The sine test resets the chip, so the volume has to be restored afterwards
     _player->sineTest(0x44, 500);

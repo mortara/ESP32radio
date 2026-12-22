@@ -1,9 +1,12 @@
 #include "webui.hpp"
 #include "radio.hpp"
 #include "commands.hpp"
+#include "lock.hpp"
 #include "taskqueue.hpp"
 #include "pmCommonLib.hpp"
 #include <Preferences.h>
+#include <atomic>
+#include <functional>
 #include <radio_logic.h>
 
 // web/index.html, see board_build.embed_txtfiles in platformio.ini
@@ -21,6 +24,9 @@ namespace
     String s_stations = "{}";
     std::atomic<uint32_t> s_lastRequest{0};
     std::atomic<bool> s_requested{false};
+
+    // "inet" or the name of a tuner band
+    const size_t MaxListLength = 8;
 
     const char *const PrefsName = "webui";
     std::atomic<uint8_t> s_theme{0};
@@ -81,175 +87,129 @@ namespace
         return out.length() <= maxLength;
     }
 
-    void handleStations(AsyncWebServerRequest *request)
+    // As formField(), but the text must not be empty
+    bool requiredField(AsyncWebServerRequest *request, const char *name, size_t maxLength, String &out)
     {
-        String copy;
-        if(s_lock != nullptr && xSemaphoreTake(s_lock, pdMS_TO_TICKS(200)) == pdTRUE)
-        {
-            copy = s_stations;
-            xSemaphoreGive(s_lock);
-        }
+        return formField(request, name, maxLength, out) && out.length() > 0;
+    }
+
+    // An optional field: false only if it is there and too long
+    bool optionalField(AsyncWebServerRequest *request, const char *name, size_t maxLength, String &out)
+    {
+        return !request->hasParam(name, true) || formField(request, name, maxLength, out);
+    }
+
+    void badRequest(AsyncWebServerRequest *request, const char *reason = "Bad request")
+    {
+        request->send(400, "text/plain", reason);
+    }
+
+    // Lets the main loop do the work. The answer only says that it will.
+    void handToRadio(AsyncWebServerRequest *request, std::function<void()> work)
+    {
+        if(UiQueue.Post(std::move(work)))
+            request->send(204);
         else
+            request->send(503, "text/plain", "Busy");
+    }
+
+    // Everything that operates the radio is only accepted from its own pages
+    ArRequestHandlerFunction guarded(ArRequestHandlerFunction handler)
+    {
+        return [handler](AsyncWebServerRequest *request) {
+            if(sameOrigin(request))
+                handler(request);
+            else
+                request->send(403, "text/plain", "Forbidden");
+        };
+    }
+
+    // Answers with one of the snapshots published by the main loop
+    void sendSnapshot(AsyncWebServerRequest *request, const String &snapshot)
+    {
+        String copy = "{}";
         {
-            copy = "{}";
+            Lock lock(s_lock, 200);
+            if(lock)
+                copy = snapshot;
         }
 
         AsyncWebServerResponse *response = request->beginResponse(200, "application/json", copy);
         response->addHeader("Cache-Control", "no-store");
         request->send(response);
-    }
-
-    void handleStationsSave(AsyncWebServerRequest *request)
-    {
-        if(!sameOrigin(request))
-        {
-            request->send(403, "text/plain", "Forbidden");
-            return;
-        }
-
-        String list, data;
-        if(!formField(request, "list", 8, list) || !formField(request, "data", 4096, data) || list.length() == 0)
-        {
-            request->send(400, "text/plain", "Bad request");
-            return;
-        }
-
-        if(!UiQueue.Post([list, data]() { _radio.SaveStations(list, data); }))
-        {
-            request->send(503, "text/plain", "Busy");
-            return;
-        }
-
-        request->send(204);
-    }
-
-    void handleStationsPlay(AsyncWebServerRequest *request)
-    {
-        if(!sameOrigin(request))
-        {
-            request->send(403, "text/plain", "Forbidden");
-            return;
-        }
-
-        String list, name, value;
-        if(!formField(request, "list", 8, list) || !formField(request, "value", 250, value) || list.length() == 0)
-        {
-            request->send(400, "text/plain", "Bad request");
-            return;
-        }
-
-        // Only internet stations have a name
-        if(request->hasParam("name", true) && !formField(request, "name", 160, name))
-        {
-            request->send(400, "text/plain", "Bad request");
-            return;
-        }
-
-        if(!UiQueue.Post([list, name, value]() { _radio.PlayStation(list, name, value); }))
-        {
-            request->send(503, "text/plain", "Busy");
-            return;
-        }
-
-        request->send(204);
-    }
-
-    // list=<band> starts a band scan, stop=1 ends the running one
-    void handleStationsScan(AsyncWebServerRequest *request)
-    {
-        if(!sameOrigin(request))
-        {
-            request->send(403, "text/plain", "Forbidden");
-            return;
-        }
-
-        String list;
-        bool stop = request->hasParam("stop", true);
-        if(!stop && (!formField(request, "list", 8, list) || list.length() == 0))
-        {
-            request->send(400, "text/plain", "Bad request");
-            return;
-        }
-
-        if(!UiQueue.Post([list]() { _radio.ScanBand(list); }))
-        {
-            request->send(503, "text/plain", "Busy");
-            return;
-        }
-
-        request->send(204);
     }
 
     void handleState(AsyncWebServerRequest *request)
     {
         s_lastRequest = millis();
         s_requested = true;
+        sendSnapshot(request, s_state);
+    }
 
-        String copy;
-        if(s_lock != nullptr && xSemaphoreTake(s_lock, pdMS_TO_TICKS(200)) == pdTRUE)
-        {
-            copy = s_state;
-            xSemaphoreGive(s_lock);
-        }
-        else
-        {
-            copy = "{}";
-        }
+    void handleStations(AsyncWebServerRequest *request)
+    {
+        sendSnapshot(request, s_stations);
+    }
 
-        AsyncWebServerResponse *response = request->beginResponse(200, "application/json", copy);
-        response->addHeader("Cache-Control", "no-store");
-        request->send(response);
+    void handleStationsSave(AsyncWebServerRequest *request)
+    {
+        String list, data;
+        if(!requiredField(request, "list", MaxListLength, list) || !formField(request, "data", 4096, data))
+            return badRequest(request);
+
+        handToRadio(request, [list, data]() { _radio.SaveStations(list, data); });
+    }
+
+    void handleStationsPlay(AsyncWebServerRequest *request)
+    {
+        // Only internet stations have a name
+        String list, name, value;
+        if(!requiredField(request, "list", MaxListLength, list) || !formField(request, "value", 250, value) || !optionalField(request, "name", 160, name))
+            return badRequest(request);
+
+        handToRadio(request, [list, name, value]() { _radio.PlayStation(list, name, value); });
+    }
+
+    // list=<band> starts a band scan, stop=1 ends the running one
+    void handleStationsScan(AsyncWebServerRequest *request)
+    {
+        String list;
+        if(!request->hasParam("stop", true) && !requiredField(request, "list", MaxListLength, list))
+            return badRequest(request);
+
+        handToRadio(request, [list]() { _radio.ScanBand(list); });
+    }
+
+    // c=<command character>
+    void handleCommandCharacter(AsyncWebServerRequest *request)
+    {
+        String value = request->getParam("c", true)->value();
+        Command cmd = value.length() == 1 ? CommandFromChar(value[0]) : Command::None;
+
+        if(cmd == Command::None)
+            return badRequest(request, "Unknown command");
+
+        handToRadio(request, [cmd]() { _radio.ExecuteCommand(cmd); });
+    }
+
+    // a=<action>&v=<value>
+    void handleAction(AsyncWebServerRequest *request)
+    {
+        String action, value;
+        if(!formField(request, "a", 16, action) || !optionalField(request, "v", 128, value))
+            return badRequest(request, "Too long");
+
+        handToRadio(request, [action, value]() { _radio.HandleWebAction(action, value); });
     }
 
     void handleCommand(AsyncWebServerRequest *request)
     {
-        if(!sameOrigin(request))
-        {
-            request->send(403, "text/plain", "Forbidden");
-            return;
-        }
-
         if(request->hasParam("c", true))
-        {
-            String value = request->getParam("c", true)->value();
-            Command cmd = value.length() == 1 ? CommandFromChar(value[0]) : Command::None;
-
-            if(cmd == Command::None)
-            {
-                request->send(400, "text/plain", "Unknown command");
-                return;
-            }
-
-            if(!UiQueue.Post([cmd]() { _radio.ExecuteCommand(cmd); }))
-            {
-                request->send(503, "text/plain", "Busy");
-                return;
-            }
-        }
+            handleCommandCharacter(request);
         else if(request->hasParam("a", true))
-        {
-            String action = request->getParam("a", true)->value();
-            String value = request->hasParam("v", true) ? request->getParam("v", true)->value() : String("");
-
-            if(action.length() > 16 || value.length() > 128)
-            {
-                request->send(400, "text/plain", "Too long");
-                return;
-            }
-
-            if(!UiQueue.Post([action, value]() { _radio.HandleWebAction(action, value); }))
-            {
-                request->send(503, "text/plain", "Busy");
-                return;
-            }
-        }
+            handleAction(request);
         else
-        {
-            request->send(400, "text/plain", "Nothing to do");
-            return;
-        }
-
-        request->send(204);
+            badRequest(request, "Nothing to do");
     }
 }
 
@@ -270,15 +230,15 @@ namespace WebUi
 
         pmCommonLib.WebServer.RegisterOn("/", handlePage);
         pmCommonLib.WebServer.RegisterOn("/api/state", handleState);
-        pmCommonLib.WebServer.RegisterOn("/api/cmd", handleCommand, HTTP_POST);
+        pmCommonLib.WebServer.RegisterOn("/api/cmd", guarded(handleCommand), HTTP_POST);
 
         // None of these paths is a sub path of another one: the server would
         // hand "/api/stations/..." to the handler of "/api/stations".
         pmCommonLib.WebServer.RegisterOn("/stations", handleStationsPage);
         pmCommonLib.WebServer.RegisterOn("/api/stations", handleStations);
-        pmCommonLib.WebServer.RegisterOn("/api/stations-save", handleStationsSave, HTTP_POST);
-        pmCommonLib.WebServer.RegisterOn("/api/stations-play", handleStationsPlay, HTTP_POST);
-        pmCommonLib.WebServer.RegisterOn("/api/stations-scan", handleStationsScan, HTTP_POST);
+        pmCommonLib.WebServer.RegisterOn("/api/stations-save", guarded(handleStationsSave), HTTP_POST);
+        pmCommonLib.WebServer.RegisterOn("/api/stations-play", guarded(handleStationsPlay), HTTP_POST);
+        pmCommonLib.WebServer.RegisterOn("/api/stations-scan", guarded(handleStationsScan), HTTP_POST);
     }
 
     bool Wanted()
@@ -314,28 +274,19 @@ namespace WebUi
         return true;
     }
 
-    void PublishStations(String &&json)
-    {
-        if(s_lock == nullptr)
-            return;
-
-        // Rare and must not get lost, so this waits for the lock
-        if(xSemaphoreTake(s_lock, portMAX_DELAY) == pdTRUE)
-        {
-            s_stations = std::move(json);
-            xSemaphoreGive(s_lock);
-        }
-    }
-
     void Publish(String &&json)
     {
-        if(s_lock == nullptr)
-            return;
-
-        if(xSemaphoreTake(s_lock, pdMS_TO_TICKS(50)) == pdTRUE)
-        {
+        // The next one comes soon: rather skip one than hold up the main loop
+        Lock lock(s_lock, 50);
+        if(lock)
             s_state = std::move(json);
-            xSemaphoreGive(s_lock);
-        }
+    }
+
+    void PublishStations(String &&json)
+    {
+        // Rare and must not get lost, so this waits for the lock
+        Lock lock(s_lock);
+        if(lock)
+            s_stations = std::move(json);
     }
 }

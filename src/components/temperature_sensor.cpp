@@ -1,14 +1,13 @@
 #include "temperature_sensor.hpp"
 
-
-void TemperatureSensorClass::Begin(uint8_t adr) 
+void TemperatureSensorClass::Begin(uint8_t adr)
 {
     i2cdevice::Setup(&Wire, adr);
 
     if(!isActive())
     {
-        pmLogging.LogLn("temperature sensor not found!");     
-        return;   
+        pmLogging.LogLn("temperature sensor not found!");
+        return;
     }
 
     pmLogging.LogLn("Initializing temperature sensor");
@@ -21,31 +20,20 @@ void TemperatureSensorClass::Begin(uint8_t adr)
 
 bool TemperatureSensorClass::mqttSetup()
 {
+    static const Mqtt::SensorInfo sensors[] = {
+        {"Temperature", "temperature", "°C", "mdi:temperature-celsius"},
+        {"Pressure", "pressure", "Pa", "mdi:air-filter"},
+        {"Altitude", "", "m", ""},
+    };
 
-
-    if(!pmCommonLib.MQTTConnector.SetupSensor("Temperature", "BMP180", "temperature", "°C", "mdi:temperature-celsius"))
-    {
-        pmLogging.LogLn("Could not setup temperature sensor!");
-        return false;
-    }
-
-    pmCommonLib.MQTTConnector.SetupSensor("Pressure", "BMP180", "pressure", "Pa", "mdi:air-filter");
-    pmCommonLib.MQTTConnector.SetupSensor("Altitude", "BMP180", "", "m", "");
-    pmLogging.LogLn("Temperature Sensor mqtt setup done!");
-    return true;
+    return Mqtt::AnnounceSensors("BMP180", sensors);
 }
 
 void TemperatureSensorClass::DisplayInfo()
 {
-    pmLogging.Log("Temperature = ");
-    pmLogging.Log(String(_temperature));
-    pmLogging.LogLn(" *C");
-    pmLogging.Log("Pressure = ");
-    pmLogging.Log(String(_pressure));
-    pmLogging.LogLn(" Pa");
-    pmLogging.Log("Altitude = ");
-    pmLogging.Log(String(_altitude));
-    pmLogging.LogLn("m");
+    pmLogging.LogLn("Temperature = " + String(_temperature) + " *C");
+    pmLogging.LogLn("Pressure = " + String(_pressure) + " Pa");
+    pmLogging.LogLn("Altitude = " + String(_altitude) + " m");
 }
 
 float TemperatureSensorClass::GetLastTemperatureReading()
@@ -53,8 +41,8 @@ float TemperatureSensorClass::GetLastTemperatureReading()
     return _temperature;
 }
 
-void TemperatureSensorClass::Loop() {
-
+void TemperatureSensorClass::Loop()
+{
     if(!_active)
         return;
 
@@ -70,16 +58,15 @@ void TemperatureSensorClass::Loop() {
     _temperature = _bmp.readTemperature();
     _pressure = _bmp.readPressure();
     _altitude = _bmp.readAltitude();
-    
+
     if(_mqtt.Ready())
     {
         JsonDocument payload;
         payload["Temperature"] = String(_temperature);
         payload["Pressure"] = String(_pressure);
         payload["Altitude"] = String(_altitude);
-        
-        Mqtt::Publish(payload, "BMP180");
 
+        Mqtt::Publish(payload, "BMP180");
     }
 }
 

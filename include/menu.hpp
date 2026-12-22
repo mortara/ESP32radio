@@ -2,17 +2,19 @@
 #include "temperature_sensor.hpp"
 #include "power_sensor.hpp"
 #include "pmCommonLib.hpp"
+
 #ifndef MENU_H
 #define MENU_H
 
+// Pages with general information that a player shows in turn on the clock display
 class MenuClass
 {
-
     public:
-        String GetLine(int page, int row);
-        int InfoPages = 3;
-};
+        static const int InfoPages = 3;
 
+        // Text of a page (0 .. InfoPages - 1)
+        String GetInfoPage(int page);
+};
 
 extern MenuClass Menu;
 

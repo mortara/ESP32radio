@@ -174,7 +174,7 @@ so a broken firmware can be replaced over the air. Button 8 wins over button 7.
 ## Tests
 
 The hardware independent logic (button debouncing, frequency wrap-around, ICY
-metadata parser, text conversion for the displays) lives in `lib/RadioLogic` and
+metadata parser, text conversion for the displays, timers) lives in `lib/RadioLogic` and
 is tested on the PC:
 
     pio test -e native
@@ -196,6 +196,17 @@ is posted to its queue (`UiQueue`, `NetQueue`, see `include/taskqueue.hpp`).
 
 The audio sources (tuner, internet radio, aux input) implement the `Player`
 interface in `include/player.hpp`; the `Radio` class only talks to the active one.
+
+Where to find what:
+
+Part | Files (`include/*.hpp` with the matching `.cpp`)
+-----|------
+Radio | `src/radio.cpp` (start, main loop, commands, inputs), `src/radio_web.cpp` (web pages), `src/radio_mqtt.cpp` (Home Assistant)
+Network | `network_task`, `mqtt_state` (publishing), `webui` (web server)
+Tuner | `fmtuner4735` (the player), `tuner_receiver` (chip), `tuner_bands`, `tuner_store` (saved settings), `station_seeker`, `band_scanner`, `rds_receiver`, `tuning_dial` (rotary encoder)
+Internet radio | `internetradio` (the player), `stream_player` (audio task), `station_search`, `station_directory` (radio-browser.info), `station`
+Front panel | `port_expander` (PCF8574) with the buttons, LEDs and relays built on it, `clock_display`, `frequency_display`, `dacindicator` (meters)
+Logic without hardware | `lib/RadioLogic`, one header per topic, all included by `radio_logic.h`
 
 # Commands
 
@@ -222,6 +233,7 @@ j / J | Sensor info / device info
 w   | WiFi info
 v / V | WiFi connect / disconnect
 L   | Loop time
+m   | Meter test: next step
 D   | Scan both I2C buses
 q   | Restart
 

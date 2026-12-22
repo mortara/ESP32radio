@@ -12,10 +12,7 @@
 #define TASKQUEUE_H
 
 #include <Arduino.h>
-#include <ArduinoJson.h>
-#include <atomic>
 #include <functional>
-#include "pmCommonLib.hpp"
 
 class TaskQueue
 {
@@ -37,38 +34,5 @@ class TaskQueue
 extern TaskQueue UiQueue;
 // Drained by the network task
 extern TaskQueue NetQueue;
-
-namespace Mqtt
-{
-    // Publishes a state message. Can be called from any task; the message is
-    // dropped if MQTT is not connected or the outgoing queue is congested.
-    void Publish(const JsonDocument &doc, const char *component, bool retain = false, MQTTClassType type = SENSOR);
-
-    // Changes whenever the connection to the broker was (re)established.
-    // 0 = never connected. Entities have to be announced again after a change.
-    uint32_t Generation();
-
-    bool Active();
-
-    // Called by the network task after pmCommonLib.Loop()
-    void NetLoop();
-}
-
-// Keeps track of whether a component has announced its Home Assistant
-// entities for the current MQTT connection. The setup function runs in the
-// network task and returns true on success.
-class MqttEntities
-{
-    private:
-        std::atomic<uint32_t> _generation{0};
-        std::atomic<bool> _pending{false};
-
-    public:
-        // Entities are announced for the current connection
-        bool Ready() const;
-
-        // Schedules setup if needed. Cheap, call it regularly.
-        void Ensure(std::function<bool()> setup);
-};
 
 #endif

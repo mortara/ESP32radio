@@ -1,18 +1,26 @@
 #include <Arduino.h>
 #include <Wire.h>
-#include <SPI.h>
-#include "PCF8574.h"
-#include "pmCommonLib.hpp"
+#include "port_expander.hpp"
 
-class ChannelButtons : i2cdevice
+#ifndef CHANNELBUTTONS_H
+#define CHANNELBUTTONS_H
+
+// The input buttons LW .. FM, phono and tape. They release each other
+// mechanically, the one that is in stays in.
+class ChannelButtons
 {
     private:
-        PCF8574 *_pcf8754 = nullptr;
+        static const unsigned long PollIntervalMs = 400;
 
+        PortExpander _expander;
         unsigned long _lastRead = 0;
-        int currentchannel = 0;
-    public:
-        ChannelButtons(TwoWire* twowire, uint8_t adr);
-        int Loop();
+        int _currentChannel = 0;
 
+    public:
+        ChannelButtons(TwoWire *twowire, uint8_t adr);
+
+        // Returns 1..8 once when another button is in, 0 otherwise
+        int Loop();
 };
+
+#endif

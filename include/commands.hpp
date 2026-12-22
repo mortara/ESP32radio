@@ -5,6 +5,7 @@
 #define COMMANDS_H
 
 #include <Arduino.h>
+#include <string.h>
 
 enum class Command : char
 {
@@ -66,19 +67,29 @@ enum class Command : char
 // Converts an input character to a command. Unknown characters give None.
 inline Command CommandFromChar(char ch)
 {
-    switch (ch)
-    {
-    case 'a': case 'b': case 'c': case 'd': case 'e': case 'f': case 'g': case 'h':
-    case '1': case '2': case '3': case '4': case '5': case '6': case '7': case '8':
-    case 'u': case 'z': case 't': case 'o': case 'i': case 'I': case 'O':
-    case '+': case '-': case 'B':
-    case 's': case 'p': case 'P': case 'x': case 'X':
-    case 'j': case 'J': case 'w': case 'L': case 'D': case 'm':
-    case 'n': case 'v': case 'V': case 'q':
-        return static_cast<Command>(ch);
-    default:
+    static const char known[] = "abcdefgh" "12345678" "uztoiIO" "+-B" "spPxX" "jJwLDm" "nvVq";
+
+    // strchr() also finds the 0 at the end
+    if (ch == '\0' || strchr(known, ch) == nullptr)
         return Command::None;
-    }
+
+    return static_cast<Command>(ch);
+}
+
+inline bool IsInputCommand(Command cmd)
+{
+    return cmd >= Command::InputLW && cmd <= Command::InputInternet;
+}
+
+// The inputs are numbered 1..8 in the order of their buttons, see Input in radio.hpp
+inline uint8_t InputNumber(Command cmd)
+{
+    return (uint8_t)(static_cast<char>(cmd) - 'a' + 1);
+}
+
+inline Command InputCommand(uint8_t number)
+{
+    return static_cast<Command>('a' + number - 1);
 }
 
 inline bool IsPresetCommand(Command cmd)

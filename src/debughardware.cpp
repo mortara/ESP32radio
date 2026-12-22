@@ -106,6 +106,102 @@ namespace
         // Nobody watches the temperature of the rectifier: fan on
         pmDebugClass::DriveOutput(Pins::FAN, true);
     }
+
+    // Pin labels of the port expanders start with P0
+
+    void registerBus1(pmDebugClass &debug)
+    {
+        int bus1 = debug.AddI2CBus("Bus 1", Wire, Pins::I2C1_SDA, Pins::I2C1_SCL, Config::I2C1_FREQUENCY);
+
+        debug.AddI2CDevice(bus1, 0x11, "Si47xx", "Tuner", {}, prepareTuner);
+        debug.AddI2CDevice(bus1, I2CAddress::CLOCK_BUTTONS, "PCF8574", "Uhrentasten (0 = gedrückt)",
+                           {"Taste 1", "Taste 2", "Taste 3", "Taste 4", "Taste 5", "Taste 6", "Taste 7 (Debug-Modus)", "Taste 8 (Rettungsmodus)"});
+        debug.AddI2CDevice(bus1, I2CAddress::CLOCK_DISPLAY, "PCF8574", "Uhren-Display (LCD)");
+
+        // On the board of the RTC, not used by the radio. The EEPROM answers on
+        // two addresses: its memory and its serial number.
+        debug.AddI2CDevice(bus1, 0x57, "AT24C32", "EEPROM auf der Uhren-Platine (unbenutzt)");
+        debug.AddI2CDevice(bus1, 0x5F, "AT24CS32", "Seriennummer des EEPROM (unbenutzt)");
+        debug.AddI2CDevice(bus1, I2CAddress::POWER_SENSOR, "INA219", "Leistungsmessung");
+        debug.AddI2CDevice(bus1, 0x68, "DS3231", "Uhr (RTC)");
+        debug.AddI2CDevice(bus1, I2CAddress::TEMPERATURE_SENSOR, "BMP180", "Temperatur Gleichrichter");
+    }
+
+    void registerBus2(pmDebugClass &debug)
+    {
+        int bus2 = debug.AddI2CBus("Bus 2", Wire1, Pins::I2C2_SDA, Pins::I2C2_SCL, 100000);
+
+        debug.AddI2CDevice(bus2, I2CAddress::PRESELECT_LEDS, "PCF8574", "Stationstasten-LEDs",
+                           {"LED 1", "LED 2", "LED 3", "LED 4", "LED 5", "LED 6", "LED 7", "LED 8"});
+        debug.AddI2CDevice(bus2, I2CAddress::TUNER_BUTTONS, "PCF8574", "Tunertasten (0 = gedrückt)",
+                           {"Speichern", "Schritt -", "Sprung -", "Suche -", "Stopp", "Suche +", "Sprung +", "Schritt +"});
+        debug.AddI2CDevice(bus2, I2CAddress::PRESELECT_BUTTONS, "PCF8574", "Stationstasten (0 = gedrückt)",
+                           {"Station 1", "Station 2", "Station 3", "Station 4", "Station 5", "Station 6", "Station 7", "Station 8"});
+        debug.AddI2CDevice(bus2, I2CAddress::CHANNEL_RELAIS, "PCF8574", "Kanalrelais (0 = an)",
+                           {"Kanal 1", "Kanal 1", "Kanal 2", "Kanal 2", "Kanal 3", "Kanal 3", "Antenne", "frei"});
+        debug.SetOutputs(bus2, I2CAddress::PRESELECT_LEDS, 0xFF);
+        debug.SetOutputs(bus2, I2CAddress::CHANNEL_RELAIS, 0xFF);
+        debug.AddI2CDevice(bus2, I2CAddress::CHANNEL_BUTTONS, "PCF8574", "Kanaltasten (0 = gedrückt)",
+                           {"Kanal 1", "Kanal 2", "Kanal 3", "Kanal 4", "Kanal 5", "Kanal 6", "Kanal 7", "Kanal 8"});
+
+        // The radio finds the DAC on either bus (see SetupMeters), it is wired to
+        // bus 2. Moved to bus 1 it shows up there as "not registered".
+        const char *meters[4] = {"unbenutzt", "unbenutzt", "unbenutzt", "unbenutzt"};
+        meters[Meters::SIGNAL_CHANNEL] = "Signal, links";
+        meters[Meters::FREQUENCY_CHANNEL] = "Frequenz, rechts";
+        meters[Meters::TUNING_CHANNEL] = "Abstimmung, Mitte";
+        meters[Meters::TUNING_ZERO_CHANNEL] = "Nullpunkt Abstimmung";
+        debug.AddI2CDevice(bus2, I2CAddress::METER_DAC, "MCP4728",
+                           "Zeigerinstrumente", {meters[0], meters[1], meters[2], meters[3]}, prepareMeters);
+    }
+
+    void registerSpiDevices(pmDebugClass &debug)
+    {
+        debug.AddSpiDevice("VS1053 (MP3-Decoder)", Pins::VS1053_CLK, Pins::VS1053_MISO, Pins::VS1053_MOSI, Pins::VS1053_MP3_CS,
+                           {{"XDCS", Pins::VS1053_XDCS}, {"SD-CS", Pins::VS1053_SD_CS}, {"DREQ", Pins::VS1053_DREQ}, {"RESET", Pins::VS1053_RESET}},
+                           false, prepareVs1053, readVs1053, false);
+
+        // Write only, there is nothing to read back
+        debug.AddSpiDevice("Frequenzanzeige (MAX7219)", Pins::FREQ_DISPLAY_CLOCK, -1, Pins::FREQ_DISPLAY_DATA, Pins::FREQ_DISPLAY_CS,
+                           {}, true);
+    }
+
+    void namePins(pmDebugClass &debug)
+    {
+        debug.NamePin(Pins::I2C1_SDA, "I2C Bus 1 SDA");
+        debug.NamePin(Pins::I2C1_SCL, "I2C Bus 1 SCL");
+        debug.NamePin(Pins::I2C2_SDA, "I2C Bus 2 SDA");
+        debug.NamePin(Pins::I2C2_SCL, "I2C Bus 2 SCL");
+
+        // The module's octal PSRAM hangs on these, whether the firmware uses it
+        // or not. The chip does not report them as reserved.
+        for(int pin = 33; pin <= 37; pin++)
+            debug.NamePin(pin, "PSRAM (Modul)", true);
+
+        // Never switched from the page
+        debug.NamePin(Pins::SPEAKER_RELAIS, "Lautsprecher-Relais", true);
+        debug.NamePin(Pins::FAN, "Lüfter", true);
+
+        debug.NamePin(Pins::VS1053_CLK, "VS1053 CLK");
+        debug.NamePin(Pins::VS1053_MISO, "VS1053 MISO");
+        debug.NamePin(Pins::VS1053_MOSI, "VS1053 MOSI");
+        debug.NamePin(Pins::VS1053_XDCS, "VS1053 XDCS");
+        debug.NamePin(Pins::VS1053_SD_CS, "VS1053 SD-CS");
+        debug.NamePin(Pins::VS1053_MP3_CS, "VS1053 CS");
+        debug.NamePin(Pins::VS1053_DREQ, "VS1053 DREQ");
+
+        // Belongs to the tuner: not switched by hand
+        debug.NamePin(Pins::SI4735_RESET, "Tuner Reset", true);
+
+        debug.NamePin(Pins::FREQ_DISPLAY_CLOCK, "Frequenzanzeige CLK");
+        debug.NamePin(Pins::FREQ_DISPLAY_DATA, "Frequenzanzeige DATA");
+        debug.NamePin(Pins::FREQ_DISPLAY_CS, "Frequenzanzeige CS");
+
+        // Contacts to ground: as outputs driven high they would be shorted
+        debug.NamePin(Pins::ROTARY_CW, "Drehgeber CW", true);
+        debug.NamePin(Pins::ROTARY_CCW, "Drehgeber CCW", true);
+        debug.NamePin(Pins::ROTARY_SWITCH, "Drehgeber Taster", true);
+    }
 }
 
 void RegisterDebugHardware()
@@ -116,92 +212,10 @@ void RegisterDebugHardware()
     debug.EnableDebugMode();
     debug.SetSafeState(safeState);
 
-    // ---- I2C. Pin labels of the port expanders start with P0.
-
-    int bus1 = debug.AddI2CBus("Bus 1", Wire, Pins::I2C1_SDA, Pins::I2C1_SCL, Config::I2C1_FREQUENCY);
-    int bus2 = debug.AddI2CBus("Bus 2", Wire1, Pins::I2C2_SDA, Pins::I2C2_SCL, 100000);
-
-    debug.AddI2CDevice(bus1, 0x11, "Si47xx", "Tuner", {}, prepareTuner);
-    debug.AddI2CDevice(bus1, I2CAddress::CLOCK_BUTTONS, "PCF8574", "Uhrentasten (0 = gedrückt)",
-                       {"Taste 1", "Taste 2", "Taste 3", "Taste 4", "Taste 5", "Taste 6", "Taste 7 (Debug-Modus)", "Taste 8 (Rettungsmodus)"});
-    debug.AddI2CDevice(bus1, I2CAddress::CLOCK_DISPLAY, "PCF8574", "Uhren-Display (LCD)");
-
-    // On the board of the RTC, not used by the radio. The EEPROM answers on
-    // two addresses: its memory and its serial number.
-    debug.AddI2CDevice(bus1, 0x57, "AT24C32", "EEPROM auf der Uhren-Platine (unbenutzt)");
-    debug.AddI2CDevice(bus1, 0x5F, "AT24CS32", "Seriennummer des EEPROM (unbenutzt)");
-    debug.AddI2CDevice(bus1, I2CAddress::POWER_SENSOR, "INA219", "Leistungsmessung");
-    debug.AddI2CDevice(bus1, 0x68, "DS3231", "Uhr (RTC)");
-    debug.AddI2CDevice(bus1, I2CAddress::TEMPERATURE_SENSOR, "BMP180", "Temperatur Gleichrichter");
-
-    debug.AddI2CDevice(bus2, I2CAddress::PRESELECT_LEDS, "PCF8574", "Stationstasten-LEDs",
-                       {"LED 1", "LED 2", "LED 3", "LED 4", "LED 5", "LED 6", "LED 7", "LED 8"});
-    debug.AddI2CDevice(bus2, I2CAddress::TUNER_BUTTONS, "PCF8574", "Tunertasten (0 = gedrückt)",
-                       {"Speichern", "Schritt -", "Sprung -", "Suche -", "Stopp", "Suche +", "Sprung +", "Schritt +"});
-    debug.AddI2CDevice(bus2, I2CAddress::PRESELECT_BUTTONS, "PCF8574", "Stationstasten (0 = gedrückt)",
-                       {"Station 1", "Station 2", "Station 3", "Station 4", "Station 5", "Station 6", "Station 7", "Station 8"});
-    debug.AddI2CDevice(bus2, I2CAddress::CHANNEL_RELAIS, "PCF8574", "Kanalrelais (0 = an)",
-                       {"Kanal 1", "Kanal 1", "Kanal 2", "Kanal 2", "Kanal 3", "Kanal 3", "Kanal 4", "Kanal 4"});
-    debug.SetOutputs(bus2, I2CAddress::PRESELECT_LEDS, 0xFF);
-    debug.SetOutputs(bus2, I2CAddress::CHANNEL_RELAIS, 0xFF);
-    debug.AddI2CDevice(bus2, I2CAddress::CHANNEL_BUTTONS, "PCF8574", "Kanaltasten (0 = gedrückt)",
-                       {"Kanal 1", "Kanal 2", "Kanal 3", "Kanal 4", "Kanal 5", "Kanal 6", "Kanal 7", "Kanal 8"});
-
-    // The radio finds the DAC on either bus (see SetupMeters), it is wired to
-    // bus 2. Moved to bus 1 it shows up there as "not registered".
-    const char *meters[4] = {"unbenutzt", "unbenutzt", "unbenutzt", "unbenutzt"};
-    meters[Meters::SIGNAL_CHANNEL] = "Signal, links";
-    meters[Meters::FREQUENCY_CHANNEL] = "Frequenz, rechts";
-    meters[Meters::TUNING_CHANNEL] = "Abstimmung, Mitte";
-    meters[Meters::TUNING_ZERO_CHANNEL] = "Nullpunkt Abstimmung";
-    debug.AddI2CDevice(bus2, I2CAddress::METER_DAC, "MCP4728",
-                       "Zeigerinstrumente", {meters[0], meters[1], meters[2], meters[3]}, prepareMeters);
-
-    // ---- SPI
-
-    debug.AddSpiDevice("VS1053 (MP3-Decoder)", Pins::VS1053_CLK, Pins::VS1053_MISO, Pins::VS1053_MOSI, Pins::VS1053_MP3_CS,
-                       {{"XDCS", Pins::VS1053_XDCS}, {"SD-CS", Pins::VS1053_SD_CS}, {"DREQ", Pins::VS1053_DREQ}, {"RESET", Pins::VS1053_RESET}},
-                       false, prepareVs1053, readVs1053, false);
-
-    // Write only, there is nothing to read back
-    debug.AddSpiDevice("Frequenzanzeige (MAX7219)", Pins::FREQ_DISPLAY_CLOCK, -1, Pins::FREQ_DISPLAY_DATA, Pins::FREQ_DISPLAY_CS,
-                       {}, true);
-
-    // ---- Pins
-
-    debug.NamePin(Pins::I2C1_SDA, "I2C Bus 1 SDA");
-    debug.NamePin(Pins::I2C1_SCL, "I2C Bus 1 SCL");
-    debug.NamePin(Pins::I2C2_SDA, "I2C Bus 2 SDA");
-    debug.NamePin(Pins::I2C2_SCL, "I2C Bus 2 SCL");
-
-    // The module's octal PSRAM hangs on these, whether the firmware uses it
-    // or not. The chip does not report them as reserved.
-    for(int pin = 33; pin <= 37; pin++)
-        debug.NamePin(pin, "PSRAM (Modul)", true);
-
-    // Never switched from the page
-    debug.NamePin(Pins::SPEAKER_RELAIS, "Lautsprecher-Relais", true);
-    debug.NamePin(Pins::FAN, "Lüfter", true);
-
-    debug.NamePin(Pins::VS1053_CLK, "VS1053 CLK");
-    debug.NamePin(Pins::VS1053_MISO, "VS1053 MISO");
-    debug.NamePin(Pins::VS1053_MOSI, "VS1053 MOSI");
-    debug.NamePin(Pins::VS1053_XDCS, "VS1053 XDCS");
-    debug.NamePin(Pins::VS1053_SD_CS, "VS1053 SD-CS");
-    debug.NamePin(Pins::VS1053_MP3_CS, "VS1053 CS");
-    debug.NamePin(Pins::VS1053_DREQ, "VS1053 DREQ");
-
-    // Belongs to the tuner: not switched by hand
-    debug.NamePin(Pins::SI4735_RESET, "Tuner Reset", true);
-
-    debug.NamePin(Pins::FREQ_DISPLAY_CLOCK, "Frequenzanzeige CLK");
-    debug.NamePin(Pins::FREQ_DISPLAY_DATA, "Frequenzanzeige DATA");
-    debug.NamePin(Pins::FREQ_DISPLAY_CS, "Frequenzanzeige CS");
-
-    // Contacts to ground: as outputs driven high they would be shorted
-    debug.NamePin(Pins::ROTARY_CW, "Drehgeber CW", true);
-    debug.NamePin(Pins::ROTARY_CCW, "Drehgeber CCW", true);
-    debug.NamePin(Pins::ROTARY_SWITCH, "Drehgeber Taster", true);
+    registerBus1(debug);
+    registerBus2(debug);
+    registerSpiDevices(debug);
+    namePins(debug);
 }
 
 // --- Debug switch: clock button 7 latches and chooses debug mode -------------

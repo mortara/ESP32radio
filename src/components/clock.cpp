@@ -1,9 +1,7 @@
 #include "clock.hpp"
+#include <radio_logic.h>
 
 static const char *TimeZoneSpec = "CET-1CEST,M3.5.0,M10.5.0/3";
-
-// 2024-01-01 00:00:00 UTC. A system time before that has not been set yet.
-static const time_t EarliestValidTime = 1704067200;
 
 Clock::Clock(TwoWire &wire) : i2cdevice(&wire, 0x68)
 {
@@ -31,7 +29,7 @@ void Clock::StartNTP()
 
 bool Clock::SystemTimeValid()
 {
-    return time(nullptr) > EarliestValidTime;
+    return RadioLogic::PlausibleTime(time(nullptr));
 }
 
 bool Clock::SetFromSystemTime()
@@ -56,16 +54,8 @@ bool Clock::SetFromSystemTime()
 
 void Clock::DisplayInfo()
 {
-    if(_active)
-        pmLogging.LogLn("Clock active = YES");
-    else
-        pmLogging.LogLn("Clock active = NO");
-
-    if(_timeset)
-        pmLogging.LogLn("Clock set by NTP = YES" );
-    else
-        pmLogging.LogLn("Clock set by NTP = NO" );
-
+    pmLogging.LogLn(String("Clock active = ") + (_active ? "YES" : "NO"));
+    pmLogging.LogLn(String("Clock set by NTP = ") + (_timeset ? "YES" : "NO"));
     pmLogging.LogLn("Current date = " + GetDateTimeString());
 }
 

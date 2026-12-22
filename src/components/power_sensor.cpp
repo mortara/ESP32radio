@@ -7,8 +7,8 @@ void PowerSensorClass::Begin(uint8_t adr)
     pmLogging.LogLn("Initializing power sensor");
     if(!isActive())
     {
-        pmLogging.LogLn("Power sensor not found!");     
-        return;   
+        pmLogging.LogLn("Power sensor not found!");
+        return;
     }
 
     if(_ina.begin())
@@ -22,40 +22,23 @@ void PowerSensorClass::Begin(uint8_t adr)
 
 bool PowerSensorClass::mqttSetup()
 {
+    static const Mqtt::SensorInfo sensors[] = {
+        {"Current", "current", "mA", "mdi:current-dc"},
+        {"BusVoltage", "voltage", "V", "mdi:flash-triangle"},
+        {"ShuntVoltage", "voltage", "mV", "mdi:flash-triangle"},
+        {"LoadVoltage", "voltage", "V", "mdi:flash-triangle"},
+        {"Power", "power", "W", "mdi:flash-triangle"},
+    };
 
-
-    if(!pmCommonLib.MQTTConnector.SetupSensor("Current", "INA219", "current", "mA", "mdi:current-dc"))
-    {
-        pmLogging.LogLn("Could not setup current sensor!");
-        return false;
-    }
-
-    pmCommonLib.MQTTConnector.SetupSensor("BusVoltage", "INA219", "voltage", "V", "mdi:flash-triangle");
-    pmCommonLib.MQTTConnector.SetupSensor("ShuntVoltage", "INA219", "voltage", "mV", "mdi:flash-triangle");
-    pmCommonLib.MQTTConnector.SetupSensor("LoadVoltage", "INA219", "voltage", "V", "mdi:flash-triangle");
-    pmCommonLib.MQTTConnector.SetupSensor("Power", "INA219", "power", "W", "mdi:flash-triangle");
-
-    pmLogging.LogLn("Power Sensor mqtt setup done!");
-    return true;
+    return Mqtt::AnnounceSensors("INA219", sensors);
 }
 
 void PowerSensorClass::DisplayInfo()
 {
-    pmLogging.Log("Current = ");
-    pmLogging.Log(String(_current));
-    pmLogging.LogLn("mA");
-
-    pmLogging.Log("BusVoltage = ");
-    pmLogging.Log(String(_busvoltage));
-    pmLogging.LogLn(" V");
-
-    pmLogging.Log("ShuntVoltage = ");
-    pmLogging.Log(String(_shuntvoltage));
-    pmLogging.LogLn(" mV");
-
-    pmLogging.Log("Power = ");
-    pmLogging.Log(String(_power));
-    pmLogging.LogLn(" mW");
+    pmLogging.LogLn("Current = " + String(_current) + " mA");
+    pmLogging.LogLn("BusVoltage = " + String(_busvoltage) + " V");
+    pmLogging.LogLn("ShuntVoltage = " + String(_shuntvoltage) + " mV");
+    pmLogging.LogLn("Power = " + String(_power) + " W");
 }
 
 float PowerSensorClass::GetLastCurrentReading()
@@ -63,8 +46,8 @@ float PowerSensorClass::GetLastCurrentReading()
     return _current;
 }
 
-void PowerSensorClass::Loop() {
-
+void PowerSensorClass::Loop()
+{
     if(!_active)
         return;
 

@@ -1,24 +1,18 @@
 #include "menu.hpp"
 
-String MenuClass::GetLine(int page, int row)
+String MenuClass::GetInfoPage(int page)
 {
     switch(page)
     {
-        case -1:
-            return "Temp.: " + String(TemperatureSensor1.GetLastTemperatureReading(),1) + " C";
-            break;
-        case -2:
-            return "Curr.: " + String(PowerSensor.GetLastCurrentReading(),1) + " mA";
-            break;
-        case -3:
-            if(WiFi.isConnected())
-                return "WIFI connected!";
-            else    
-                return "No WIFI!";
-            break;
+        case 0:
+            return "Temp.: " + String(TemperatureSensor1.GetLastTemperatureReading(), 1) + " C";
+        case 1:
+            return "Curr.: " + String(PowerSensor.GetLastCurrentReading(), 1) + " mA";
+        case 2:
+            return WiFi.isConnected() ? "WIFI connected!" : "No WIFI!";
+        default:
+            return "";
     }
-
-    return "";
 }
 
 MenuClass Menu;

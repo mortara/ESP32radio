@@ -11,6 +11,7 @@
 //   GET  /api/stations       all preset lists: {"inet":[{name,url}],"bands":[{id,input,fm,min,max,presets}]}
 //   POST /api/stations-save  list=<inet|band name>&data=<JSON array, one entry per preset>
 //   POST /api/stations-play  list=<inet|band name>&value=<address|frequency>[&name=<name>]
+//   POST /api/stations-scan  list=<band name>  or  stop=1
 //
 // The web server answers in its own task. It never touches the radio's
 // objects: the main loop publishes a finished JSON snapshot, and commands

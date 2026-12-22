@@ -6,55 +6,14 @@ ButtonPanel::ButtonPanel(const char *name, uint8_t repeatMask) : _bank(40, repea
 
 void ButtonPanel::Setup(TwoWire *twowire, uint8_t adr)
 {
-    i2cdevice::Setup(twowire, adr);
-
-    if(!isActive())
-    {
-        pmLogging.LogLn(String(_name) + " not found!");
-        return;
-    }
-
-    pmLogging.LogLn("Initializing " + String(_name));
-
-    _pcf = new PCF8574(twowire, adr);
-
-    _pcf->pinMode(P0, INPUT);
-    _pcf->pinMode(P1, INPUT);
-    _pcf->pinMode(P2, INPUT);
-    _pcf->pinMode(P3, INPUT);
-    _pcf->pinMode(P4, INPUT);
-    _pcf->pinMode(P5, INPUT);
-    _pcf->pinMode(P6, INPUT);
-    _pcf->pinMode(P7, INPUT);
-
-    _pcf->begin();
-
-    _lastRead = millis();
-}
-
-bool ButtonPanel::IsActive()
-{
-    return isActive() && _pcf != nullptr;
+    if(_expander.BeginInputs(twowire, adr, _name))
+        _lastRead = millis();
 }
 
 uint8_t ButtonPanel::ReadRaw()
 {
-    if(!IsActive())
-        return 0;
-
-    PCF8574::DigitalInput input = _pcf->digitalReadAll();
-
-    uint8_t mask = 0;
-    if(input.p0 == 0) mask |= 0x01;
-    if(input.p1 == 0) mask |= 0x02;
-    if(input.p2 == 0) mask |= 0x04;
-    if(input.p3 == 0) mask |= 0x08;
-    if(input.p4 == 0) mask |= 0x10;
-    if(input.p5 == 0) mask |= 0x20;
-    if(input.p6 == 0) mask |= 0x40;
-    if(input.p7 == 0) mask |= 0x80;
-
-    return mask;
+    uint8_t down = 0;
+    return _expander.ReadClosed(down) ? down : 0;
 }
 
 uint8_t ButtonPanel::Loop()
@@ -67,5 +26,10 @@ uint8_t ButtonPanel::Loop()
         return 0;
     _lastRead = now;
 
-    return _bank.Update(ReadRaw(), now);
+    // A read that failed says nothing about the buttons
+    uint8_t down = 0;
+    if(!_expander.ReadClosed(down))
+        return 0;
+
+    return _bank.Update(down, now);
 }

@@ -33,7 +33,6 @@ class ClockDisplayClass : i2cdevice
 
         // Text is converted to ASCII; row 0 scrolls if it is longer than the display
         void DisplayText(String text, uint8_t row);
-        String GetText(uint8_t row);
         void Loop();
         void TurnOnOff(bool on);
 

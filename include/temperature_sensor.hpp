@@ -2,8 +2,7 @@
 #include <Adafruit_BMP085.h>
 #include <WiFi.h>
 #include "pmCommonLib.hpp"
-#include "taskqueue.hpp"
-
+#include "mqtt_state.hpp"
 
 #ifndef TEMPSENSOR_H
 #define TEMPSENSOR_H
@@ -36,7 +35,6 @@ class TemperatureSensorClass : i2cdevice
             out["press"] = _pressure;
             out["alt"] = _altitude;
         }
-        
 };
 
 extern TemperatureSensorClass TemperatureSensor1;

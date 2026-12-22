@@ -1,7 +1,7 @@
 #include <Arduino.h>
 #include <Adafruit_INA219.h>
 #include "pmCommonLib.hpp"
-#include "taskqueue.hpp"
+#include "mqtt_state.hpp"
 
 #ifndef POWERSENSOR_H
 #define POWERSENSOR_H

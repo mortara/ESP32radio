@@ -1,16 +1,22 @@
 #include <Arduino.h>
 #include <Wire.h>
-#include <SPI.h>
-#include "PCF8574.h"
-#include "pmCommonLib.hpp"
+#include "port_expander.hpp"
 
-class PreselectLeds : i2cdevice
+#ifndef PRESELECTLEDS_H
+#define PRESELECTLEDS_H
+
+// The LEDs of the preset buttons
+class PreselectLeds
 {
     private:
-        PCF8574 *_pcf8754 = nullptr;
-        
+        PortExpander _expander;
+
     public:
         PreselectLeds(TwoWire *twowire, uint8_t adr);
-        void SetLed(uint8_t num);
-        void ShowPercentage(int value, int max);
+
+        // Lights the LED of a preset (0..7) and no other
+        void Show(uint8_t preset);
+        void AllOff();
 };
+
+#endif

@@ -14,7 +14,7 @@ class RotaryEncoderClass
         // The button is read this often, which also debounces it
         static const unsigned long SwitchPollMs = 25UL;
 
-        int SW_OLD = 1;                 // released (the button pulls to ground)
+        int _lastSwitchLevel = HIGH;    // released (the button pulls to ground)
         bool _switchPressed = false;    // pressed since the last TakeSwitchPress()
 
         unsigned long _lastread = 0;

@@ -26,12 +26,12 @@ void FrequencyDisplay::SetFont(uint8_t fontindx)
     if(!_active || fontindx >= 2)
         return;
 
-    if(_currenFontIndex == fontindx)
+    if(_currentFontIndex == fontindx)
         return;
 
     _currentFont = _fontsettings[fontindx];
     _u8g2->setFont(_currentFont._font);
-    _currenFontIndex = fontindx;
+    _currentFontIndex = fontindx;
 }
 
 void FrequencyDisplay::DisplayText(String text, uint8_t font)
@@ -43,7 +43,7 @@ void FrequencyDisplay::DisplayText(String text, uint8_t font)
     char ascii[160];
     RadioLogic::ToDisplayAscii(text.c_str(), ascii, sizeof(ascii));
 
-    if(_displayText_original == ascii && _currenFontIndex == font)
+    if(_displayText_original == ascii && _currentFontIndex == font)
         return;
 
     SetFont(font);

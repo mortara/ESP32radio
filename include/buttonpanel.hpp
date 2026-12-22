@@ -6,14 +6,13 @@
 
 #include <Arduino.h>
 #include <Wire.h>
-#include "PCF8574.h"
-#include "pmCommonLib.hpp"
+#include "port_expander.hpp"
 #include <radio_logic.h>
 
-class ButtonPanel : i2cdevice
+class ButtonPanel
 {
     private:
-        PCF8574 *_pcf = nullptr;
+        PortExpander _expander;
         RadioLogic::ButtonBank _bank;
         unsigned long _lastRead = 0;
         const char *_name;
@@ -25,9 +24,10 @@ class ButtonPanel : i2cdevice
         ButtonPanel(const char *name, uint8_t repeatMask = 0);
 
         void Setup(TwoWire *twowire, uint8_t adr);
-        bool IsActive();
+        bool IsActive() const { return _expander.IsActive(); }
 
         // Reads the expander right now. Bit set = button is down. Not debounced.
+        // 0 if it cannot be read.
         uint8_t ReadRaw();
 
         // Call regularly. Returns the buttons that fire now (bit mask).

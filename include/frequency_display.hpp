@@ -27,23 +27,21 @@ class FrequencyDisplay
             uint8_t _xoffset;
             uint8_t _yoffset;
             uint8_t _fontwidth;
-            uint8_t _maxchars;
             const uint8_t *_font;
         } FontSetting;
 
         FontSetting _fontsettings[2] = {
-            {1, 8, 6, 6, (const uint8_t *)u8g2_font_spleen6x12_me},
-            {1, 7, 5, 9, (const uint8_t *)u8g2_font_profont10_tn        },
+            {1, 8, 6, (const uint8_t *)u8g2_font_spleen6x12_me},
+            {1, 7, 5, (const uint8_t *)u8g2_font_profont10_tn}, // digits only
         };
 
         FontSetting _currentFont = _fontsettings[0];
-        int _currenFontIndex = -1;
+        int _currentFontIndex = -1;
         void updateScreen();
     public:
         FrequencyDisplay();
         void SetFont(uint8_t fontindx);
         void DisplayText(String text, uint8_t font);
-        String GetText() { return _displayText_original; }
         void TurnOnOff(bool on);
         void Loop();
 };

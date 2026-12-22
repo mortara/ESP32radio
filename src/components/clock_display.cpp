@@ -85,14 +85,6 @@ void ClockDisplayClass::DisplayText(String text, uint8_t row)
     writeRow(row, ascii);
 }
 
-String ClockDisplayClass::GetText(uint8_t row)
-{
-    if(row >= Rows)
-        return "";
-
-    return _texts[row];
-}
-
 void ClockDisplayClass::Loop()
 {
     if(!_active || _texts[0].length() <= Columns)

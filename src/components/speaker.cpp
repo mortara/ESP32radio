@@ -1,7 +1,6 @@
 #include "speaker.hpp"
 #include "driver/gpio.h"
 
-
 Speaker::Speaker(int pin)
 {
     _relaispin = pin;
@@ -20,7 +19,6 @@ Speaker::Speaker(int pin)
 void Speaker::TurnOn()
 {
     pmLogging.LogLn("Speaker ON");
-    //GPIO.out 
     digitalWrite(_relaispin, LOW);
     _onoff = true;
 }
