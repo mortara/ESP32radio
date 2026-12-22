@@ -59,7 +59,7 @@ void FMTuner4735::DisplayInfo()
 
     pmLogging.LogLn(receptionText());
     pmLogging.LogLn("Volume: " + String(_receiver.Volume()));
-    pmLogging.LogLn(String("Preset save mode is: ") + (TunerButtons.SavePresetButtonPressed ? "on" : "off"));
+    pmLogging.LogLn(String("Preset save mode is: ") + (TunerButtons.SavePresetHeld() ? "on" : "off"));
 
     logRds();
 

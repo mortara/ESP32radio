@@ -5,8 +5,8 @@
 #include "pmCommonLib.hpp"
 #include "pins.h"
 
-#ifndef VS1053_h
-#define VS1053_h
+#ifndef VS1053_H
+#define VS1053_H
 
 class VS1053Player
 {

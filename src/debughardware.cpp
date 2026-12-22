@@ -113,7 +113,7 @@ namespace
     {
         int bus1 = debug.AddI2CBus("Bus 1", Wire, Pins::I2C1_SDA, Pins::I2C1_SCL, Config::I2C1_FREQUENCY);
 
-        debug.AddI2CDevice(bus1, 0x11, "Si47xx", "Tuner", {}, prepareTuner);
+        debug.AddI2CDevice(bus1, I2CAddress::TUNER, "Si47xx", "Tuner", {}, prepareTuner);
         debug.AddI2CDevice(bus1, I2CAddress::CLOCK_BUTTONS, "PCF8574", "Uhrentasten (0 = gedrückt)",
                            {"Taste 1", "Taste 2", "Taste 3", "Taste 4", "Taste 5", "Taste 6", "Taste 7 (Debug-Modus)", "Taste 8 (Rettungsmodus)"});
         debug.AddI2CDevice(bus1, I2CAddress::CLOCK_DISPLAY, "PCF8574", "Uhren-Display (LCD)");
@@ -123,7 +123,7 @@ namespace
         debug.AddI2CDevice(bus1, 0x57, "AT24C32", "EEPROM auf der Uhren-Platine (unbenutzt)");
         debug.AddI2CDevice(bus1, 0x5F, "AT24CS32", "Seriennummer des EEPROM (unbenutzt)");
         debug.AddI2CDevice(bus1, I2CAddress::POWER_SENSOR, "INA219", "Leistungsmessung");
-        debug.AddI2CDevice(bus1, 0x68, "DS3231", "Uhr (RTC)");
+        debug.AddI2CDevice(bus1, I2CAddress::REAL_TIME_CLOCK, "DS3231", "Uhr (RTC)");
         debug.AddI2CDevice(bus1, I2CAddress::TEMPERATURE_SENSOR, "BMP180", "Temperatur Gleichrichter");
     }
 

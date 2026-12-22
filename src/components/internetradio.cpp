@@ -128,7 +128,7 @@ void InternetRadio::SwitchPreset(uint8_t num)
     // "save preset" writes to.
     if(_search.On())
     {
-        if(TunerButtons.SavePresetButtonPressed && _playing.url.length() > 0)
+        if(TunerButtons.SavePresetHeld() && _playing.url.length() > 0)
             saveAsPreset(num);
         return;
     }
@@ -398,7 +398,7 @@ void InternetRadio::playSelection()
 {
     play(*_search.Selected());
 
-    if(TunerButtons.SavePresetButtonPressed)
+    if(TunerButtons.SavePresetHeld())
         saveAsPreset(_currentPreset);
 
     updateMqtt();

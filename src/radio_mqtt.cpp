@@ -128,7 +128,7 @@ void Radio::sendMQTTState()
     state["UpTime"] = uptime_formatter::getUptime();
     state["LoopTime"] = String(LoopTime);
     state["PowerSaveMode"] = String(_powerSaveLevel);
-    state["FanRunning"] = String(_fan.FanState);
+    state["FanRunning"] = String(_fan.IsRunning());
     Mqtt::Publish(state, "Radio", true);
 
     JsonDocument preset;

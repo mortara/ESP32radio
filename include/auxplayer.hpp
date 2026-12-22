@@ -10,7 +10,7 @@ class AuxPlayerClass : public Player
         uint8_t Start() override { return 0; }
         void Stop() override {}
         void Loop() override {}
-        void HandleCommand(Command cmd) override {}
+        void HandleCommand(Command /* cmd */) override {}
 
         String GetFreqDisplayText() override;
         String GetClockDisplayText() override;

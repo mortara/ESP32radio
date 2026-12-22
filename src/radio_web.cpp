@@ -83,7 +83,7 @@ String Radio::buildWebState()
     doc["uptime"] = uptime_formatter::getUptime();
     doc["loop"] = LoopTime;
     doc["psave"] = _powerSaveLevel;
-    doc["fan"] = _fan.FanState;
+    doc["fan"] = _fan.IsRunning();
     doc["spk"] = _spk->IsOn();
 
     JsonObject sys = doc["sys"].to<JsonObject>();

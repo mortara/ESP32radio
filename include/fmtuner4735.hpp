@@ -98,8 +98,8 @@ class FMTuner4735 : public Player
         void Loop() override;
         void HandleCommand(Command cmd) override;
         void SwitchPreset(uint8_t num) override;
-        bool HasPresets() override { return true; }
-        uint8_t CurrentPreset() override { return _presets.last; }
+        bool HasPresets() const override { return true; }
+        uint8_t CurrentPreset() const override { return _presets.last; }
         String GetFreqDisplayText() override;
         String GetClockDisplayText() override;
         // The narrow font of the frequencies has digits only

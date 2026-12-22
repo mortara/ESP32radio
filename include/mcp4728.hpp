@@ -18,7 +18,7 @@ class MCP4728
         // Looks for the chip on the bus. False when it does not answer.
         bool Begin(TwoWire *wire, uint8_t address);
 
-        bool Active() { return _active; }
+        bool Active() const { return _active; }
 
         // Sets the output of a channel (0 = A .. 3 = D) to value / 4095 of
         // the supply voltage. False when the chip did not take it.

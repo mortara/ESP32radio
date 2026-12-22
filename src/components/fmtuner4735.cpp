@@ -270,7 +270,7 @@ void FMTuner4735::onNewFrequency(unsigned long now)
 {
     pmLogging.LogLn("Frequency changed to " + String(_receiver.Frequency()));
 
-    if(TunerButtons.SavePresetButtonPressed)
+    if(TunerButtons.SavePresetHeld())
         saveCurrentChannel(_presets.last);
 
     _rds.Restart(now);

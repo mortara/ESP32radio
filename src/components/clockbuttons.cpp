@@ -15,7 +15,7 @@ void ClockButtons::DisplayInfo()
     String line;
     for(uint8_t i = 0; i < 8; i++)
     {
-        // Same output as before: 0 = pressed
+        // The level at the pin: a pressed button pulls it down
         line += (raw & (1 << i)) ? "0 " : "1 ";
     }
 

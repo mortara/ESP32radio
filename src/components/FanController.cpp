@@ -2,28 +2,28 @@
 
 void FanController::Begin(int pin)
 {
-    pwmpin = pin;
+    _pin = pin;
     pinMode(pin, OUTPUT);
     digitalWrite(pin, LOW);
-    pmLogging.LogLn("PWM fan sucessfully initialized.");
+    pmLogging.LogLn("Fan successfully initialized.");
 }
 
 void FanController::StartFan()
 {
-    if(pwmpin < 0 || FanState)
+    if(_pin < 0 || _running)
         return;
 
     pmLogging.LogLn("Start fan ...");
-    digitalWrite(pwmpin, HIGH);
-    FanState = true;
+    digitalWrite(_pin, HIGH);
+    _running = true;
 }
 
 void FanController::StopFan()
 {
-    if(pwmpin < 0 || !FanState)
+    if(_pin < 0 || !_running)
         return;
 
     pmLogging.LogLn("Stop fan ...");
-    digitalWrite(pwmpin, LOW);
-    FanState = false;
+    digitalWrite(_pin, LOW);
+    _running = false;
 }

@@ -91,8 +91,8 @@ class InternetRadio : public Player
         void Loop() override;
         void HandleCommand(Command cmd) override;
         void SwitchPreset(uint8_t num) override;
-        bool HasPresets() override { return true; }
-        uint8_t CurrentPreset() override { return _currentPreset; }
+        bool HasPresets() const override { return true; }
+        uint8_t CurrentPreset() const override { return _currentPreset; }
         String GetFreqDisplayText() override;
         String GetClockDisplayText() override;
         void DisplayInfo() override;

@@ -39,7 +39,6 @@ namespace Pins
     constexpr int ROTARY_CW = 45;
     constexpr int ROTARY_CCW = 48;
     constexpr int ROTARY_SWITCH = 14;
-
 }
 
 // The three analog meters of the front, driven by an MCP4728 DAC. The chip
@@ -82,9 +81,11 @@ namespace Meters
 namespace I2CAddress
 {
     // Bus 1
+    constexpr uint8_t TUNER = 0x11;
     constexpr uint8_t CLOCK_BUTTONS = 0x20;
     constexpr uint8_t CLOCK_DISPLAY = 0x27;
     constexpr uint8_t POWER_SENSOR = 0x40;
+    constexpr uint8_t REAL_TIME_CLOCK = 0x68;
     constexpr uint8_t TEMPERATURE_SENSOR = 0x77;
 
     // Bus 2

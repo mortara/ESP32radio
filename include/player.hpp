@@ -26,9 +26,9 @@ class Player
         // Tuning, volume and other player specific commands
         virtual void HandleCommand(Command cmd) = 0;
 
-        virtual void SwitchPreset(uint8_t num) {}
-        virtual bool HasPresets() { return false; }
-        virtual uint8_t CurrentPreset() { return 0; }
+        virtual void SwitchPreset(uint8_t /* num */) {}
+        virtual bool HasPresets() const { return false; }
+        virtual uint8_t CurrentPreset() const { return 0; }
 
         virtual String GetFreqDisplayText() = 0;
         virtual String GetClockDisplayText() = 0;

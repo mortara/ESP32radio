@@ -7,15 +7,15 @@
 class Speaker
 {
     private:
-        int _relaispin = 0;
+        int _relaisPin;
         bool _onoff = false;
     public:
-        Speaker(int pin);
+        explicit Speaker(int pin);
 
         void TurnOn();
         void TurnOff();
         void Toggle();
-        bool IsOn() { return _onoff; }
+        bool IsOn() const { return _onoff; }
 };
 
 #endif

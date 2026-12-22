@@ -1,9 +1,10 @@
 #include "clock.hpp"
+#include "pins.h"
 #include <radio_logic.h>
 
 static const char *TimeZoneSpec = "CET-1CEST,M3.5.0,M10.5.0/3";
 
-Clock::Clock(TwoWire &wire) : i2cdevice(&wire, 0x68)
+Clock::Clock(TwoWire &wire) : i2cdevice(&wire, I2CAddress::REAL_TIME_CLOCK)
 {
     setenv("TZ", TimeZoneSpec, 1);
     tzset();
