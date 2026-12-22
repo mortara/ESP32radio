@@ -9,18 +9,6 @@
 namespace RadioLogic
 {
 
-// Maps value from [minimum, maximum] to [0, maxDuty], clamped at both ends.
-inline uint32_t ScaleToDuty(int32_t value, int32_t minimum, int32_t maximum, uint32_t maxDuty)
-{
-    if (maximum <= minimum || value <= minimum)
-        return 0;
-
-    if (value >= maximum)
-        return maxDuty;
-
-    return (uint32_t)(((int64_t)(value - minimum) * (int64_t)maxDuty) / (int64_t)(maximum - minimum));
-}
-
 // Maps value from [minimum, maximum] to [outStart, outEnd], clamped at both
 // ends. outStart may be larger than outEnd, the output then runs backwards.
 inline int32_t ScaleToRange(int32_t value, int32_t minimum, int32_t maximum, int32_t outStart, int32_t outEnd)

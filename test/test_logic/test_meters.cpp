@@ -1,15 +1,5 @@
 #include "tests.h"
 
-static void test_scale_to_duty(void)
-{
-    TEST_ASSERT_EQUAL_UINT32(0, ScaleToDuty(8800, 8800, 10800, 255));
-    TEST_ASSERT_EQUAL_UINT32(255, ScaleToDuty(10800, 8800, 10800, 255));
-    TEST_ASSERT_EQUAL_UINT32(127, ScaleToDuty(9800, 8800, 10800, 255));
-    TEST_ASSERT_EQUAL_UINT32(0, ScaleToDuty(100, 8800, 10800, 255));
-    TEST_ASSERT_EQUAL_UINT32(255, ScaleToDuty(20000, 8800, 10800, 255));
-    TEST_ASSERT_EQUAL_UINT32(0, ScaleToDuty(5, 10, 10, 255));
-}
-
 static void test_scale_to_range(void)
 {
     TEST_ASSERT_EQUAL_INT32(0, ScaleToRange(8800, 8800, 10800, 0, 4095));
@@ -89,7 +79,6 @@ static void test_mcp4728_multi_write(void)
 
 void run_meters_tests(void)
 {
-    RUN_TEST(test_scale_to_duty);
     RUN_TEST(test_scale_to_range);
     RUN_TEST(test_scale_along_points);
     RUN_TEST(test_mcp4728_multi_write);
